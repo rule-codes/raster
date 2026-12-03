@@ -209,9 +209,14 @@ extension Raster {
 
         case .bilinear:
             let half: Scalar = 1 / 2
-            return try Self.bilinear(across: point.x - half, down: point.y - half, value: { column, row throws(Failure) in
-                self[column: column, row: row, edge: edge]
-            }, mixing: mix)
+            return try Self.bilinear(
+                across: point.x - half,
+                down: point.y - half,
+                value: { column, row throws(Failure) in
+                    self[column: column, row: row, edge: edge]
+                },
+                mixing: mix
+            )
         }
     }
 
