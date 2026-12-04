@@ -931,8 +931,8 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
         }
         #expect(some.pixels == [1, 2, 0, 3, 0, 0, 0, 0, 0])
         #expect(throws: `Raster Tests`.Failure.self) {
-            try Raster<Int>.fragments(of: [Self.triangle((0, 0, 0), (9, 0, 0), (0, 9, 0))], width: 3, height: 2, empty: 0) {
-                (_, _, _) throws(`Raster Tests`.Failure) -> Int in throw `Raster Tests`.Failure()
+            try Raster<Int>.fragments(of: [Self.triangle((0, 0, 0), (9, 0, 0), (0, 9, 0))], width: 3, height: 2, empty: 0) { _, _, _ throws(`Raster Tests`.Failure) -> Int in
+                throw `Raster Tests`.Failure()
             }
         }
         let empty = Raster<Int>.fragments(of: [Self.triangle((0, 0, 0), (9, 0, 0), (0, 9, 0))], width: 0, height: 5, empty: 0) { _, _, _ in 1 }
@@ -1238,7 +1238,8 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
         #expect(counted.pixels == [1, 2, 0, 3, 0, 0, 0, 0, 0])
         #expect(throws: `Raster Tests`.Failure.self) {
             try Raster<Int>.fragments(of: [Self.triangle([(x: 0, y: 0), (x: 9, y: 0), (x: 0, y: 9)], depth: 1) as InlineArray<3, Point<3, Double>>], width: 3, height: 2, empty: 0) {
-                (_, _) throws(`Raster Tests`.Failure) -> Int in throw `Raster Tests`.Failure()
+                _,
+                _ throws(`Raster Tests`.Failure) -> Int in throw `Raster Tests`.Failure()
             }
         }
     }
