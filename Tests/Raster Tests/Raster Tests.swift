@@ -707,19 +707,24 @@ extension `Raster Tests`.`Two rasters of one size are compared by their mean err
 
     @Test
     func `the distance to an outline is exact within its reach, half a step from the edge, negative inside`() {
-        let columns = 9
-        let rows = 9
+        let columns: Cardinal = 9
+        let rows: Cardinal = 9
         func inside(_ column: Int, _ row: Int) -> Bool { column >= 3 && column <= 5 && row >= 3 && row <= 5 }
         func steps(_ column: Int, _ row: Int) -> (within: Int, without: Int) {
-            Raster<Bool>.steps(row: row, rows: rows, reach: 4) { inside(column, $0) }
+            Raster<Bool>.steps(row: Ordinal(UInt(row)), rows: rows, reach: 4) { inside(column, $0) }
         }
         func distance(_ column: Int, _ row: Int) -> Double {
-            Raster<Bool>.outline(column: column, columns: columns, reach: 4, inside: inside(column, row)) { steps($0, row) }
+            Raster<Bool>.outline(
+                column: Ordinal(UInt(column)),
+                columns: columns,
+                reach: 4,
+                coverage: inside(column, row) ? .covered : .uncovered
+            ) { steps($0, row) }
         }
         #expect(distance(4, 1) == 1.5)
         #expect(distance(4, 4) == -1.5)
         #expect(distance(1, 1) == 8.0.squareRoot() - 0.5)
-        #expect(Raster<Bool>.outline(column: 0, columns: 1, reach: 2, inside: false) { _ in (-1, 0) } as Double == 2.5)
+        #expect(Raster<Bool>.outline(column: 0, columns: 1, reach: 2, coverage: .uncovered) { _ in (-1, 0) } as Double == 2.5)
     }
 
     @Test
