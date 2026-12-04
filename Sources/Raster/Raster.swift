@@ -798,8 +798,7 @@ extension Raster {
     @available(
         *,
         deprecated,
-        message:
-            "rewrite: outline(column: Ordinal(UInt($0)), columns: Cardinal(UInt($1)), reach: Cardinal(UInt($2)), coverage: $3 ? .covered : .uncovered, steps: $4)"
+        message: "rewrite: outline(column: Ordinal(UInt($0)), columns: Cardinal(UInt($1)), reach: Cardinal(UInt($2)), coverage: $3 ? .covered : .uncovered, steps: $4)"
     )
     @inlinable
     public static func outline<Scalar: BinaryFloatingPoint>(
