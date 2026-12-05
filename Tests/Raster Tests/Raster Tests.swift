@@ -707,19 +707,24 @@ extension `Raster Tests`.`Two rasters of one size are compared by their mean err
 
     @Test
     func `the distance to an outline is exact within its reach, half a step from the edge, negative inside`() {
-        let columns = 9
-        let rows = 9
+        let columns: Cardinal = 9
+        let rows: Cardinal = 9
         func inside(_ column: Int, _ row: Int) -> Bool { column >= 3 && column <= 5 && row >= 3 && row <= 5 }
         func steps(_ column: Int, _ row: Int) -> (within: Int, without: Int) {
-            Raster<Bool>.steps(row: row, rows: rows, reach: 4) { inside(column, $0) }
+            Raster<Bool>.steps(row: Ordinal(UInt(row)), rows: rows, reach: 4) { inside(column, $0) }
         }
         func distance(_ column: Int, _ row: Int) -> Double {
-            Raster<Bool>.outline(column: column, columns: columns, reach: 4, inside: inside(column, row)) { steps($0, row) }
+            Raster<Bool>.outline(
+                column: Ordinal(UInt(column)),
+                columns: columns,
+                reach: 4,
+                coverage: inside(column, row) ? .covered : .uncovered
+            ) { steps($0, row) }
         }
         #expect(distance(4, 1) == 1.5)
         #expect(distance(4, 4) == -1.5)
         #expect(distance(1, 1) == 8.0.squareRoot() - 0.5)
-        #expect(Raster<Bool>.outline(column: 0, columns: 1, reach: 2, inside: false) { _ in (-1, 0) } as Double == 2.5)
+        #expect(Raster<Bool>.outline(column: 0, columns: 1, reach: 2, coverage: .uncovered) { _ in (-1, 0) } as Double == 2.5)
     }
 
     @Test
@@ -931,8 +936,8 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
         }
         #expect(some.pixels == [1, 2, 0, 3, 0, 0, 0, 0, 0])
         #expect(throws: `Raster Tests`.Failure.self) {
-            try Raster<Int>.fragments(of: [Self.triangle((0, 0, 0), (9, 0, 0), (0, 9, 0))], width: 3, height: 2, empty: 0) {
-                (_, _, _) throws(`Raster Tests`.Failure) -> Int in throw `Raster Tests`.Failure()
+            try Raster<Int>.fragments(of: [Self.triangle((0, 0, 0), (9, 0, 0), (0, 9, 0))], width: 3, height: 2, empty: 0) { _, _, _ throws(`Raster Tests`.Failure) -> Int in
+                throw `Raster Tests`.Failure()
             }
         }
         let empty = Raster<Int>.fragments(of: [Self.triangle((0, 0, 0), (9, 0, 0), (0, 9, 0))], width: 0, height: 5, empty: 0) { _, _, _ in 1 }
@@ -1238,7 +1243,8 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
         #expect(counted.pixels == [1, 2, 0, 3, 0, 0, 0, 0, 0])
         #expect(throws: `Raster Tests`.Failure.self) {
             try Raster<Int>.fragments(of: [Self.triangle([(x: 0, y: 0), (x: 9, y: 0), (x: 0, y: 9)], depth: 1) as InlineArray<3, Point<3, Double>>], width: 3, height: 2, empty: 0) {
-                (_, _) throws(`Raster Tests`.Failure) -> Int in throw `Raster Tests`.Failure()
+                _,
+                _ throws(`Raster Tests`.Failure) -> Int in throw `Raster Tests`.Failure()
             }
         }
     }
