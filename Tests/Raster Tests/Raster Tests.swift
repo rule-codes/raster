@@ -1271,18 +1271,18 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
     }
 
     fileprivate static func circle(_ x: Double, _ y: Double, radius: Double) -> Geo.Path.Subpath {
-        let arc = Geo.Arc(center: at(x, y), radius: .init(radius), startAngle: .zero, endAngle: Radian(_unchecked: 2 * Double.pi))
+        let arc = Geo.Arc(center: at(x, y), radius: .quantized(radius), startAngle: .zero, endAngle: Angle.Radian.Value(_unchecked: 2 * Double.pi))
         return .init(startPoint: at(x + radius, y), segments: [.arc(arc)], isClosed: true)
     }
 
     fileprivate static func cover(
         _ path: Geo.Path,
-        _ rule: Winding.Rule,
+        _ rule: Direction.Winding.Rule,
         _ width: Cardinal,
         _ height: Cardinal,
         tolerance: Double = 0.01
     ) throws(Geo.Path.Error) -> Raster<Double> {
-        try Raster<Double>.coverage(of: path, rule: rule, width: width, height: height, tolerance: .init(tolerance))
+        try Raster<Double>.coverage(of: path, rule: rule, width: width, height: height, tolerance: .quantized(tolerance))
     }
 
     /// The length of pixel `pixel` along one axis that lies between two bounds.
@@ -1327,8 +1327,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         return best
     }
 
-    @Test(arguments: Winding.Rule.allCases)
-    func `a rectangle along the axes covers of each pixel exactly the area it overlaps`(rule: Winding.Rule) throws {
+    @Test(arguments: Direction.Winding.Rule.allCases)
+    func `a rectangle along the axes covers of each pixel exactly the area it overlaps`(rule: Direction.Winding.Rule) throws {
         let box = Self.box(1.25, 0.5, 4.5, 2.75)
         let expected = Self.area(of: box, 6, 4)
         #expect(try Self.cover(Self.path(box), rule, 6, 4) == expected)
@@ -1339,8 +1339,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         #expect(`Raster Tests`.close(try Self.cover(Self.path(uneven), rule, 4, 3), Self.area(of: uneven, 4, 3), within: 1e-15))
     }
 
-    @Test(arguments: Winding.Rule.allCases)
-    func `a pixel wholly inside is exactly one and a pixel wholly outside exactly zero`(rule: Winding.Rule) throws {
+    @Test(arguments: Direction.Winding.Rule.allCases)
+    func `a pixel wholly inside is exactly one and a pixel wholly outside exactly zero`(rule: Direction.Winding.Rule) throws {
         let corners: [Corner] = [(3.1, 20.4), (18.7, 2.2), (37.3, 17.9), (21.6, 38.8)]
         /// How far a point is on the inner side of the line through corner `index` and the next.
         func side(_ index: Int, _ x: Double, _ y: Double) -> Double {
@@ -1374,8 +1374,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         #expect(counts.inside > 500 && counts.outside > 500 && counts.edge > 80)
     }
 
-    @Test(arguments: Winding.Rule.allCases)
-    func `inside and outside stay exact however the rows are cut, and no pixel leaves zero to one`(rule: Winding.Rule) throws {
+    @Test(arguments: Direction.Winding.Rule.allCases)
+    func `inside and outside stay exact however the rows are cut, and no pixel leaves zero to one`(rule: Direction.Winding.Rule) throws {
         /// A number in 0..<1 that depends on `index` alone.
         func scatter(_ index: Int) -> Double {
             let value = sin(Double(index) * 12.9898) * 43758.5453
@@ -1410,8 +1410,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         #expect(try Self.cover(Geo.Path(subpaths: shapes.reversed()), rule, 26, 30) == coverage)
     }
 
-    @Test(arguments: Winding.Rule.allCases)
-    func `band heights that do not add up without rounding still give exactly one and exactly zero`(rule: Winding.Rule) throws {
+    @Test(arguments: Direction.Winding.Rule.allCases)
+    func `band heights that do not add up without rounding still give exactly one and exactly zero`(rule: Direction.Winding.Rule) throws {
         // The top row is cut at two heights. Added as they come, 0.323 + 0.599 + 0.078 is one unit in the
         // last place short of 1; and 0.074 + 0.485 + 0.441, taken away again in another grouping, leaves one over.
         try [(0.323, 0.922), (0.074, 0.559)].forEach { first, second in
@@ -1424,8 +1424,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         }
     }
 
-    @Test(arguments: Winding.Rule.allCases)
-    func `the coverage adds up to the area, within the tolerance times the length of the curves`(rule: Winding.Rule) throws {
+    @Test(arguments: Direction.Winding.Rule.allCases)
+    func `the coverage adds up to the area, within the tolerance times the length of the curves`(rule: Direction.Winding.Rule) throws {
         let radius = 20.3
         let disc = Geo.Path(subpaths: [Self.circle(32.1, 30.7, radius: radius)])
         let area = Double.pi * radius * radius
@@ -1458,8 +1458,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         #expect(union[x: 4, y: 3] == 1 && once[x: 4, y: 3] == 0 && once[x: 3, y: 2] == 0.875)
     }
 
-    @Test(arguments: Winding.Rule.allCases)
-    func `contours that cross inside a pixel are filled by area all the same`(rule: Winding.Rule) throws {
+    @Test(arguments: Direction.Winding.Rule.allCases)
+    func `contours that cross inside a pixel are filled by area all the same`(rule: Direction.Winding.Rule) throws {
         // Two triangles that meet at (4.3, 3.4), drawn as one contour that crosses itself there.
         let bow = Self.path([(0.3, 0.4), (8.3, 6.4), (8.3, 0.4), (0.3, 6.4)])
         let coverage = try Self.cover(bow, rule, 9, 7)
@@ -1488,7 +1488,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
             segments.append(.line(.init(start: Self.at(run[index - 1].x, run[index - 1].y), end: Self.at(run[index].x, run[index].y))))
         }
         let line = Geo.Path(subpaths: [.init(startPoint: Self.at(run[0].x, run[0].y), segments: segments, isClosed: false)])
-        let outline = try line.stroked(.init(width: .init(3), join: .round, cap: .round), tolerance: 0.001)
+        let outline = try line.stroked(.init(width: .quantized(3), join: .round, cap: .round), tolerance: 0.001)
         let coverage = try Self.cover(outline, .nonzero, 24, 24, tolerance: 0.001)
         var counts = (inside: 0, outside: 0)
         (0..<24).forEach { row in
@@ -1521,7 +1521,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
                 isClosed: false
             )
         ])
-        let mitred = try bend.stroked(.init(width: .init(2), join: .miter(limit: 4), cap: .butt), tolerance: 0.01)
+        let mitred = try bend.stroked(.init(width: .quantized(2), join: .miter(limit: 4), cap: .butt), tolerance: 0.01)
         let across = Self.area(of: Self.box(2.5, 1.5, 9.5, 3.5), 11, 10)
         let down = Self.area(of: Self.box(7.5, 1.5, 9.5, 8.5), 11, 10)
         let corner = Self.area(of: Self.box(7.5, 1.5, 9.5, 3.5), 11, 10)
@@ -1529,8 +1529,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         #expect(`Raster Tests`.close(try Self.cover(mitred, .nonzero, 11, 10), expected, within: 1e-9))
     }
 
-    @Test(arguments: Winding.Rule.allCases)
-    func `two shapes that only share a border cover together what their union covers`(rule: Winding.Rule) throws {
+    @Test(arguments: Direction.Winding.Rule.allCases)
+    func `two shapes that only share a border cover together what their union covers`(rule: Direction.Winding.Rule) throws {
         let corners: [Corner] = [(1.3, 0.9), (10.7, 2.2), (9.4, 10.6), (0.8, 8.1)]
         let upper = try Self.cover(Self.path([corners[0], corners[1], corners[2]]), rule, 12, 12)
         let lower = try Self.cover(Self.path([corners[0], corners[2], corners[3]]), rule, 12, 12)
@@ -1540,8 +1540,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         #expect(whole[x: 5, y: 5] == 1 && upper[x: 5, y: 5] > 0 && lower[x: 5, y: 5] > 0)
     }
 
-    @Test(arguments: Winding.Rule.allCases)
-    func `a path partly or wholly off the raster is clipped to it`(rule: Winding.Rule) throws {
+    @Test(arguments: Direction.Winding.Rule.allCases)
+    func `a path partly or wholly off the raster is clipped to it`(rule: Direction.Winding.Rule) throws {
         let partly = try Self.cover(Self.path(Self.box(-3.5, -10, 2.5, 1.5)), rule, 4, 3)
         #expect(partly.pixels == [1, 1, 0.5, 0, 0.5, 0.5, 0.25, 0, 0, 0, 0, 0])
         let zeros = [Double](repeating: 0, count: 12)
@@ -1555,8 +1555,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         #expect(try Self.cover(broken, rule, 4, 3).pixels == [0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0])
     }
 
-    @Test(arguments: Winding.Rule.allCases)
-    func `a path that encloses nothing covers nothing`(rule: Winding.Rule) throws {
+    @Test(arguments: Direction.Winding.Rule.allCases)
+    func `a path that encloses nothing covers nothing`(rule: Direction.Winding.Rule) throws {
         let zeros = [Double](repeating: 0, count: 20)
         #expect(try Self.cover(Geo.Path(subpaths: []), rule, 5, 4).pixels == zeros)
         let bare = Geo.Path(subpaths: [.init(startPoint: Self.at(2, 2), segments: [], isClosed: true)])
@@ -1567,8 +1567,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         #expect(empty.isEmpty && empty.height == 4)
     }
 
-    @Test(arguments: Winding.Rule.allCases)
-    func `the coverage does not depend on the order of the subpaths or on where each one starts`(rule: Winding.Rule) throws {
+    @Test(arguments: Direction.Winding.Rule.allCases)
+    func `the coverage does not depend on the order of the subpaths or on where each one starts`(rule: Direction.Winding.Rule) throws {
         let rings: [Geo.Path.Subpath] = [
             Self.ring([(0.3, 0.4), (8.3, 6.4), (8.3, 0.4), (0.3, 6.4)]),
             Self.ring(Self.box(2.2, 1.7, 9.1, 7.3)),
@@ -1584,8 +1584,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         #expect(Self.sum(coverage) > 30)
     }
 
-    @Test(arguments: Winding.Rule.allCases)
-    func `the coverage of a region is that region of the whole raster's coverage`(rule: Winding.Rule) throws {
+    @Test(arguments: Direction.Winding.Rule.allCases)
+    func `the coverage of a region is that region of the whole raster's coverage`(rule: Direction.Winding.Rule) throws {
         let shape = Geo.Path(subpaths: [
             Self.ring([(0.3, 0.4), (14.3, 9.4), (14.3, 0.4), (0.3, 9.4)]),
             Self.circle(7.7, 6.1, radius: 5.2),
@@ -1612,7 +1612,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
     func `the region that encloses a rectangle is the whole pixels it touches, kept on the raster`() {
         typealias Region = Raster<Double>.Region
         func region(_ left: Double, _ top: Double, _ right: Double, _ bottom: Double) -> Region {
-            Region(enclosing: Geo.Rectangle(llx: .init(left), lly: .init(top), urx: .init(right), ury: .init(bottom)), width: 8, height: 6)
+            Region(enclosing: Geo.Rectangle(llx: .quantized(left), lly: .quantized(top), urx: .quantized(right), ury: .quantized(bottom)), width: 8, height: 6)
         }
         #expect(region(2.3, 1.2, 6.1, 4) == Region(x: 2, y: 1, width: 5, height: 3))
         #expect(region(-5, -5, 2.5, 100) == Region(x: 0, y: 0, width: 3, height: 6))

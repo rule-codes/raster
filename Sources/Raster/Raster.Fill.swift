@@ -10,7 +10,7 @@ extension Raster {
     @usableFromInline
     internal struct Fill<Scalar: BinaryFloatingPoint> {
         @usableFromInline
-        internal let rule: Winding.Rule
+        internal let rule: Direction::Direction.Winding.Rule
         /// The pixel column that working column 0 stands for.
         @usableFromInline
         internal let origin: Int
@@ -34,7 +34,7 @@ extension Raster {
         internal var entries: [(above: Scalar, below: Scalar, turn: Int)] = []
 
         @inlinable
-        internal init(rule: Winding.Rule, origin: Int, span: Int) {
+        internal init(rule: Direction::Direction.Winding.Rule, origin: Int, span: Int) {
             self.rule = rule
             self.origin = origin
             self.area = [Scalar](repeating: 0, count: span)
@@ -143,7 +143,7 @@ extension Raster.Fill {
                 winding += entries[index].turn
                 index += 1
             }
-            let within = rule.contains(Winding.Number(winding))
+            let within = rule.contains(Direction::Direction.Winding.Number(winding))
             if within != inside {
                 add(above: entry.above, below: entry.below, height: height, sign: within ? 1 : -1)
                 inside = within
@@ -207,7 +207,7 @@ extension Raster.Fill where Pixel: BinaryFloatingPoint {
     @inlinable
     internal static func coverage(
         of sides: [Side],
-        rule: Winding.Rule,
+        rule: Direction::Direction.Winding.Rule,
         left: Int,
         top: Int,
         columns: Int,

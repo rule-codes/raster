@@ -692,7 +692,7 @@ extension Raster where Pixel: BinaryFloatingPoint {
     @inlinable
     public static func coverage<Scalar: BinaryFloatingPoint & Numeric.Transcendental, Space>(
         of path: Geometry<Scalar, Space>.Path,
-        rule: Winding.Rule,
+        rule: Direction::Direction.Winding.Rule,
         in region: Region,
         tolerance: Geometry<Scalar, Space>.Length
     ) throws(Geometry<Scalar, Space>.Path.Error) -> Self {
@@ -732,7 +732,7 @@ extension Raster where Pixel: BinaryFloatingPoint {
     @inlinable
     public static func coverage<Scalar: BinaryFloatingPoint & Numeric.Transcendental, Space>(
         of path: Geometry<Scalar, Space>.Path,
-        rule: Winding.Rule,
+        rule: Direction::Direction.Winding.Rule,
         width: Cardinal,
         height: Cardinal,
         tolerance: Geometry<Scalar, Space>.Length
