@@ -705,7 +705,7 @@ extension Raster where Pixel: BinaryFloatingPoint {
         guard count > 0 else { return Self(width: region.width, height: region.height, valid: []) }
         var sides: [Fill<Scalar>.Side] = []
         for subpath in outline.subpaths {
-            var corners: [(x: Scalar, y: Scalar)] = [(subpath.startPoint[0], subpath.startPoint[1])]
+            var corners: [(x: Scalar, y: Scalar)] = [(subpath.start[0], subpath.start[1])]
             for segment in subpath.segments {
                 guard case .line(let line) = segment else { continue }
                 corners.append((line.start[0], line.start[1]))

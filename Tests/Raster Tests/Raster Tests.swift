@@ -1267,7 +1267,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         corners.indices.dropFirst().forEach { index in
             segments.append(.line(.init(start: at(corners[index - 1].x, corners[index - 1].y), end: at(corners[index].x, corners[index].y))))
         }
-        return .init(startPoint: at(corners[0].x, corners[0].y), segments: segments, isClosed: true)
+        return .init(start: at(corners[0].x, corners[0].y), segments: segments, isClosed: true)
     }
 
     fileprivate static func path(_ rings: [Corner]...) -> Geo.Path { .init(subpaths: rings.map(ring)) }
@@ -1277,8 +1277,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
     }
 
     fileprivate static func circle(_ x: Double, _ y: Double, radius: Double) -> Geo.Path.Subpath {
-        let arc = Geo.Arc(center: at(x, y), radius: .quantized(radius), startAngle: .zero, endAngle: Angle.Radian.Value(_unchecked: 2 * Double.pi))
-        return .init(startPoint: at(x + radius, y), segments: [.arc(arc)], isClosed: true)
+        let arc = Geo.Arc(center: at(x, y), radius: .quantized(radius), start: .zero, end: Angle.Radian.Value(_unchecked: 2 * Double.pi))
+        return .init(start: at(x + radius, y), segments: [.arc(arc)], isClosed: true)
     }
 
     fileprivate static func cover(
@@ -1493,7 +1493,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         run.indices.dropFirst().forEach { index in
             segments.append(.line(.init(start: Self.at(run[index - 1].x, run[index - 1].y), end: Self.at(run[index].x, run[index].y))))
         }
-        let line = Geo.Path(subpaths: [.init(startPoint: Self.at(run[0].x, run[0].y), segments: segments, isClosed: false)])
+        let line = Geo.Path(subpaths: [.init(start: Self.at(run[0].x, run[0].y), segments: segments, isClosed: false)])
         let outline = try line.stroked(.init(width: .quantized(3), join: .round, cap: .round), tolerance: 0.001)
         let coverage = try Self.cover(outline, .nonzero, 24, 24, tolerance: 0.001)
         var counts = (inside: 0, outside: 0)
@@ -1519,7 +1519,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         // A corner with a miter join: two quadrilaterals and the join overlap, and together make an L.
         let bend = Geo.Path(subpaths: [
             .init(
-                startPoint: Self.at(2.5, 2.5),
+                start: Self.at(2.5, 2.5),
                 segments: [
                     .line(.init(start: Self.at(2.5, 2.5), end: Self.at(8.5, 2.5))),
                     .line(.init(start: Self.at(8.5, 2.5), end: Self.at(8.5, 8.5))),
@@ -1565,7 +1565,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
     func `a path that encloses nothing covers nothing`(rule: Direction.Winding.Rule) throws {
         let zeros = [Double](repeating: 0, count: 20)
         #expect(try Self.cover(Geo.Path(subpaths: []), rule, 5, 4).pixels == zeros)
-        let bare = Geo.Path(subpaths: [.init(startPoint: Self.at(2, 2), segments: [], isClosed: true)])
+        let bare = Geo.Path(subpaths: [.init(start: Self.at(2, 2), segments: [], isClosed: true)])
         #expect(try Self.cover(bare, rule, 5, 4).pixels == zeros)
         #expect(try Self.cover(Self.path([(0.5, 0.5), (4.5, 3.5)]), rule, 5, 4).pixels == zeros)
         #expect(try Self.cover(Self.path([(0.5, 1.5), (4.5, 1.5), (2.5, 1.5)]), rule, 5, 4).pixels == zeros)
