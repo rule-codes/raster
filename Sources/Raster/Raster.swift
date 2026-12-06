@@ -87,7 +87,7 @@ extension Raster {
             throw .bounds
         }
         var result = self
-        other.pixels.indices.forEach { index in
+        for index in other.pixels.indices {
             result.storage[(top + index / other.columns) * columns + left + index % other.columns] = other.pixels[index]
         }
         return result
@@ -122,7 +122,7 @@ extension Raster {
             let tile = tiles[index]
             let left = lefts[index % across]
             let top = tops[index / across]
-            tile.storage.indices.forEach { position in
+            for position in tile.storage.indices {
                 pixels[(top + position / tile.columns) * wide + left + position % tile.columns] = tile.storage[position]
             }
         }
@@ -825,9 +825,9 @@ extension Raster {
         var without = -1
         var step = 0
         while step <= reach, within < 0 || without < 0 {
-            (0..<2).forEach { side in
+            for side in (0..<2) {
                 let other = side == 0 ? row &- step : row &+ step
-                guard other >= 0, other < rows else { return }
+                guard other >= 0, other < rows else { continue }
                 if inside(other) {
                     if within < 0 { within = step }
                 } else if without < 0 {

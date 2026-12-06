@@ -52,7 +52,7 @@
             for alpha in alphas {
                 for channel in [0, 1, 2] {
                     var row = [UInt8](repeating: 0, count: 256 * 4)
-                    alphas.forEach { level in
+                    for level in alphas {
                         row[level * 4 + channel] = UInt8(level)
                         row[level * 4 + 3] = UInt8(alpha)
                     }

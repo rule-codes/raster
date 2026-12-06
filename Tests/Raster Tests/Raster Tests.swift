@@ -787,7 +787,7 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
     /// How many of the triangles, each sampled alone, take each pixel.
     fileprivate static func claims(_ triangles: [Triangle], _ width: Cardinal, _ height: Cardinal) -> Raster<Int> {
         var counts = Raster<Int>(width: width, height: height, repeating: 0)
-        triangles.forEach { triangle in
+        for triangle in triangles {
             let alone = Raster<Int>.fragments(of: [triangle], width: width, height: height, empty: 0) { _, _, _ in 1 }
             counts = counts.zip(alone, +) ?? counts
         }
@@ -800,7 +800,7 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
     func `a triangle takes the centres inside it and, of those on an edge, only the ones on a left or top edge`() throws {
         let corners: [Corner] = [(0, 0, 0), (4, 0, 0), (0, 4, 0)]
         let expected = try Raster<Int>(width: 4, height: 4, pixels: [0, 0, 0, -1, 0, 0, -1, -1, 0, -1, -1, -1, -1, -1, -1, -1])
-        Self.orders.forEach { order in
+        for order in Self.orders {
             let listed = Self.triangle(corners[order[0]], corners[order[1]], corners[order[2]])
             #expect(Self.owners([listed], 4, 4) == expected, "corners in order \(order)")
         }
@@ -817,8 +817,8 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
     @Test
     func `two triangles that share an edge take every centre on it exactly once, however their corners are listed`() {
         let corners: [Corner] = [(0, 0, 0), (4, 0, 0), (4, 4, 0), (0, 4, 0)]
-        Self.orders.forEach { first in
-            Self.orders.forEach { second in
+        for first in Self.orders {
+            for second in Self.orders {
                 let upper = [corners[0], corners[1], corners[2]]
                 let lower = [corners[0], corners[2], corners[3]]
                 let pair = [
@@ -841,7 +841,7 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
             ((2.0914127379031187, 0.4029065060006931, 0), (3.118113254499278, 5.672495583716502, 0)),
         ]
         let apexes: [(Corner, Corner)] = [((5, 0, 0), (0, 5, 0)), ((5, 5, 0), (0, 0, 0)), ((5, 2, 0), (0, 3, 0)), ((5, 2, 0), (0, 3, 0))]
-        edges.indices.forEach { index in
+        for index in edges.indices {
             let (start, end) = edges[index]
             let (one, other) = apexes[index]
             let pairs = [
@@ -849,7 +849,7 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
                 [Self.triangle(start, end, one), Self.triangle(start, end, other)],
                 [Self.triangle(one, end, start), Self.triangle(other, start, end)],
             ]
-            pairs.forEach { pair in
+            for pair in pairs {
                 #expect(Self.claims(pair, 5, 5)[x: 2, y: 2] == 1, "edge \(index)")
             }
         }
@@ -863,8 +863,8 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
             return (1.3 + 3.1 * Double(column) + 0.9 * (wobble - wobble.rounded(.down)), 0.7 + 3.3 * Double(row) + 0.9 * (other - other.rounded(.down)), 0)
         }
         var mesh: [Triangle] = []
-        (0..<5).forEach { row in
-            (0..<5).forEach { column in
+        for row in (0..<5) {
+            for column in (0..<5) {
                 let quad = [corner(column, row), corner(column + 1, row), corner(column + 1, row + 1), corner(column, row + 1)]
                 mesh.append(Self.triangle(quad[0], quad[1], quad[2]))
                 mesh.append((column + row).isMultiple(of: 2) ? Self.triangle(quad[0], quad[2], quad[3]) : Self.triangle(quad[3], quad[2], quad[0]))
@@ -873,8 +873,8 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
         let counts = Self.claims(mesh, 20, 20)
         #expect(counts.pixels.allSatisfy { $0 <= 1 })
         var inside = 0
-        (3..<15).forEach { y in
-            (3..<15).forEach { x in
+        for y in (3..<15) {
+            for x in (3..<15) {
                 #expect(counts[x: Ordinal(UInt(x)), y: Ordinal(UInt(y))] == 1, "pixel (\(x), \(y))")
                 inside += 1
             }
@@ -902,12 +902,12 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
     @Test
     func `a fragment's weights are the centre's barycentric weights on the corners as listed, and its depth their mix`() {
         let corners: [Corner] = [(1, 1, 2), (9, 2, 4), (3, 8, 10)]
-        Self.orders.forEach { order in
+        for order in Self.orders {
             let listed = [corners[order[0]], corners[order[1]], corners[order[2]]]
             let hits = Self.hits([Self.triangle(listed[0], listed[1], listed[2])], 10, 10)
             var count = 0
-            hits.pixels.indices.forEach { index in
-                guard let hit = hits.pixels[index] else { return }
+            for index in hits.pixels.indices {
+                guard let hit = hits.pixels[index] else { continue }
                 count += 1
                 let centre = (x: Double(index % 10) + 0.5, y: Double(index / 10) + 0.5)
                 let weights = hit.weights
@@ -988,8 +988,8 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
             func mix(_ from: Double, _ to: Double, _ parameter: Scalar) -> Double { from + (to - from) * Double(parameter) }
             var results: [Double] = []
             let quarter: Scalar = 1 / 4
-            (-12..<40).forEach { across in
-                (-10..<30).forEach { down in
+            for across in (-12..<40) {
+                for down in (-10..<30) {
                     let point = Point<2, Scalar>(x: Scalar(across) * quarter, y: Scalar(down) * quarter)
                     results.append(raster.sample(at: point, .nearest, edge: .extend, mixing: mix))
                     results.append(raster.sample(at: point, .bilinear, edge: .constant(-1), mixing: mix))
@@ -1098,7 +1098,7 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
     /// How many of the triangles take a centre at all, after holding each one's scan equal to the plain one.
     fileprivate static func compared<Scalar: BinaryFloatingPoint>(_ list: [[(x: Double, y: Double)]], as scalar: Scalar.Type, _ kind: String) -> Int {
         var taking = 0
-        list.indices.forEach { index in
+        for index in list.indices {
             let triangle: InlineArray<3, Point<3, Scalar>> = triangle(list[index], depth: 1 + Double(index))
             let fast = scanned(triangle)
             #expect(fast == plain(triangle), "\(kind) triangle \(index) as \(scalar): \(list[index])")
@@ -1126,7 +1126,7 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
     func `thin triangles, as a line drawn two triangles to a stroke gives`() {
         var seeded = Seeded(state: 2)
         var list: [[(x: Double, y: Double)]] = []
-        (0..<60).forEach { _ in
+        for _ in (0..<60) {
             // A stroke from one point to another, a fraction of a pixel to two pixels wide, as two triangles.
             let start = (x: seeded.number(-6, 29), y: seeded.number(-6, 23))
             let end = (x: seeded.number(-6, 29), y: seeded.number(-6, 23))
@@ -1152,7 +1152,7 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
     func `tiny triangles, smaller than a pixel and around a centre`() {
         var seeded = Seeded(state: 3)
         var list: [[(x: Double, y: Double)]] = []
-        (0..<80).forEach { _ in
+        for _ in (0..<80) {
             let centre = (x: seeded.number(0, 23).rounded(.down) + 0.5, y: seeded.number(0, 17).rounded(.down) + 0.5)
             let reach = seeded.number(0.001, 0.9)
             list.append((0..<3).map { _ in (x: centre.x + seeded.number(-reach, reach), y: centre.y + seeded.number(-reach, reach)) })
@@ -1168,11 +1168,11 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
     func `clipped triangles, with corners far off the raster`() {
         var seeded = Seeded(state: 4)
         var list: [[(x: Double, y: Double)]] = []
-        [1e2, 1e4, 1e7, 1e12, 1e17, 1e30, 1e150, 1e300].forEach { far in
-            (0..<12).forEach { _ in
+        for far in [1e2, 1e4, 1e7, 1e12, 1e17, 1e30, 1e150, 1e300] {
+            for _ in (0..<12) {
                 var corners = (0..<3).map { _ in (x: seeded.number(-2, 25), y: seeded.number(-2, 19)) }
                 let moved = Int(seeded.number(1, 3.999))
-                (0..<moved).forEach { corner in
+                for corner in (0..<moved) {
                     corners[corner] = (x: seeded.number(-1, 1) * far, y: seeded.number(-1, 1) * far)
                 }
                 list.append(corners)
@@ -1189,7 +1189,7 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
     func `triangles without area or nearly so`() {
         var seeded = Seeded(state: 5)
         var list: [[(x: Double, y: Double)]] = []
-        (0..<40).forEach { index in
+        for index in (0..<40) {
             let start = (x: seeded.number(-2, 25), y: seeded.number(-2, 19))
             let end = (x: seeded.number(-2, 25), y: seeded.number(-2, 19))
             let part = seeded.number(-0.5, 1.5)
@@ -1264,7 +1264,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
     /// A closed subpath of straight lines through the corners.
     fileprivate static func ring(_ corners: [Corner]) -> Geo.Path.Subpath {
         var segments: [Geo.Path.Segment] = []
-        corners.indices.dropFirst().forEach { index in
+        for index in corners.indices.dropFirst() {
             segments.append(.line(.init(start: at(corners[index - 1].x, corners[index - 1].y), end: at(corners[index].x, corners[index].y))))
         }
         return .init(start: at(corners[0].x, corners[0].y), segments: segments, isClosed: true)
@@ -1306,8 +1306,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
     fileprivate static func sampled(_ width: Cardinal, _ height: Cardinal, grid: Int, _ holds: (Double, Double) -> Bool) -> Raster<Double> {
         Raster(width: width, height: height) { x, y in
             var inside = 0
-            (0..<grid).forEach { row in
-                (0..<grid).forEach { column in
+            for row in (0..<grid) {
+                for column in (0..<grid) {
                     let point = (Double(Int(bitPattern: x)) + (Double(column) + 0.5) / Double(grid), Double(Int(bitPattern: y)) + (Double(row) + 0.5) / Double(grid))
                     if holds(point.0, point.1) { inside += 1 }
                 }
@@ -1321,7 +1321,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
     /// The distance from a point to the nearest point of the straight run through the corners.
     fileprivate static func distance(_ x: Double, _ y: Double, to corners: [Corner]) -> Double {
         var best = Double.infinity
-        corners.indices.dropFirst().forEach { index in
+        for index in corners.indices.dropFirst() {
             let a = corners[index - 1]
             let b = corners[index]
             let chord = (x: b.x - a.x, y: b.y - a.y)
@@ -1357,8 +1357,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         let coverage = try Self.cover(Self.path(corners), rule, 40, 40)
         let narrow = try Raster<Float>.coverage(of: Self.path(corners), rule: rule, width: 40, height: 40, tolerance: 0.01)
         var counts = (inside: 0, outside: 0, edge: 0)
-        (0..<40).forEach { row in
-            (0..<40).forEach { column in
+        for row in (0..<40) {
+            for column in (0..<40) {
                 let squares = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map { (Double(column) + $0.0, Double(row) + $0.1) }
                 let within = (0..<4).allSatisfy { index in squares.allSatisfy { side(index, $0.0, $0.1) > 1e-9 } }
                 let beyond = (0..<4).contains { index in squares.allSatisfy { side(index, $0.0, $0.1) < -1e-9 } }
@@ -1392,7 +1392,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         // cut into do not add up to one without rounding.
         var left: [Corner] = []
         var right: [Corner] = []
-        (0...90).forEach { step in
+        for step in (0...90) {
             left.append((0.5 + 1.4 * scatter(step), Double(step) / 3 - 2 + 0.3 * scatter(step + 500)))
             right.append((20.5 + 2.4 * scatter(step + 1000), Double(step) / 3 - 2 + 0.3 * scatter(step + 1500)))
         }
@@ -1405,11 +1405,11 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         let narrow = try Raster<Float>.coverage(of: Geo.Path(subpaths: shapes), rule: rule, width: 26, height: 30, tolerance: 0.01)
         #expect(coverage.pixels.allSatisfy { $0 >= 0 && $0 <= 1 })
         #expect(narrow.pixels.allSatisfy { $0 >= 0 && $0 <= 1 })
-        (0..<27).forEach { row in
-            (2..<20).forEach { column in
+        for row in (0..<27) {
+            for column in (2..<20) {
                 #expect(coverage[x: Ordinal(UInt(column)), y: Ordinal(UInt(row))] == 1, "pixel (\(column), \(row))")
             }
-            (23..<26).forEach { column in
+            for column in (23..<26) {
                 #expect(coverage[x: Ordinal(UInt(column)), y: Ordinal(UInt(row))] == 0, "pixel (\(column), \(row))")
             }
         }
@@ -1420,7 +1420,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
     func `band heights that do not add up without rounding still give exactly one and exactly zero`(rule: Direction.Winding.Rule) throws {
         // The top row is cut at two heights. Added as they come, 0.323 + 0.599 + 0.078 is one unit in the
         // last place short of 1; and 0.074 + 0.485 + 0.441, taken away again in another grouping, leaves one over.
-        try [(0.323, 0.922), (0.074, 0.559)].forEach { first, second in
+        for (first, second) in [(0.323, 0.922), (0.074, 0.559)] {
             let step = Self.ring([(-1, -1), (5, -1), (5, first), (6, first), (6, 3), (-1, 3)])
             let apart = Self.ring([(9.2, second), (10.5, 2.5), (8.4, 2.2)])
             let coverage = try Self.cover(Geo.Path(subpaths: [step, apart]), rule, 12, 3)
@@ -1490,15 +1490,15 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
     func `the stroke outline of swift-geometry, whose pieces overlap, covers the stroked region under nonzero`() throws {
         let run: [Corner] = [(6.3, 5.6), (16.3, 5.6), (16.3, 11.6), (8.3, 14.6), (15.3, 17.6), (15.3, 8.6), (3.3, 19.6)]
         var segments: [Geo.Path.Segment] = []
-        run.indices.dropFirst().forEach { index in
+        for index in run.indices.dropFirst() {
             segments.append(.line(.init(start: Self.at(run[index - 1].x, run[index - 1].y), end: Self.at(run[index].x, run[index].y))))
         }
         let line = Geo.Path(subpaths: [.init(start: Self.at(run[0].x, run[0].y), segments: segments, isClosed: false)])
         let outline = try line.stroked(.init(width: .quantized(3), join: .round, cap: .round), tolerance: 0.001)
         let coverage = try Self.cover(outline, .nonzero, 24, 24, tolerance: 0.001)
         var counts = (inside: 0, outside: 0)
-        (0..<24).forEach { row in
-            (0..<24).forEach { column in
+        for row in (0..<24) {
+            for column in (0..<24) {
                 let away = Self.distance(Double(column) + 0.5, Double(row) + 0.5, to: run)
                 let value = coverage[x: Ordinal(UInt(column)), y: Ordinal(UInt(row))]
                 #expect(value >= 0 && value <= 1)
@@ -1875,7 +1875,7 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
             var line = (0..<((down ? height : width) + 2 * reach)).map { position in
                 down ? plain(raster, index, position - reach, edge) : plain(raster, position - reach, index, edge)
             }
-            (0..<passes).forEach { _ in
+            for _ in (0..<passes) {
                 let kept = line.count - 2 * (radius + 1)
                 var sum = line[1...(2 * radius + 1)].reduce(Quad.zero, +)
                 line = (0..<kept).map { at in
@@ -2004,7 +2004,7 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
     func `the nearest of overlapping triangles, wide, narrow, tiny, clipped, flat and not finite`() {
         var seeded = `Raster Tests`.`A row is scanned between the triangle's edges and finds what a scan of every pixel finds`.Seeded(state: 7)
         var list: [[(x: Double, y: Double, z: Double)]] = []
-        (0..<90).forEach { index in
+        for index in (0..<90) {
             let reach = [40.0, 9, 3, 0.8][index % 4]
             let centre = (x: seeded.number(-6, 29), y: seeded.number(-6, 23))
             let rule: FloatingPointRoundingRule = index.isMultiple(of: 3) ? .down : .toNearestOrEven
@@ -2035,7 +2035,7 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
         func stack<Scalar: BinaryFloatingPoint>(_ scalar: Scalar.Type, rising: Bool) -> [InlineArray<3, Point<3, Scalar>>] {
             var depth: Scalar = 1
             var depths: [Scalar] = []
-            (0..<12).forEach { _ in
+            for _ in (0..<12) {
                 depths.append(depth)
                 depth = depth.nextUp
             }
