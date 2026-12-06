@@ -49,18 +49,18 @@ extension Raster {
     public subscript(x x: Ordinal, y y: Ordinal) -> Pixel {
         get {
             precondition(x < Ordinal(width) && y < Ordinal(height), "A pixel position lies inside its raster")
-            return pixels[Int(bitPattern: y) * columns + Int(bitPattern: x)]
+            return pixels[offset(x: x, y: y)]
         }
         set {
             precondition(x < Ordinal(width) && y < Ordinal(height), "A pixel position lies inside its raster")
-            storage[Int(bitPattern: y) * columns + Int(bitPattern: x)] = newValue
+            storage[offset(x: x, y: y)] = newValue
         }
     }
 
     @inlinable
     public func row(_ y: Ordinal) -> ArraySlice<Pixel> {
         precondition(y < Ordinal(height), "A row lies inside its raster")
-        let start = Int(bitPattern: y) * columns
+        let start = offset(x: .zero, y: y)
         return pixels[start..<(start + columns)]
     }
 }
@@ -321,6 +321,14 @@ extension Raster {
     internal var columns: Int { Int(bitPattern: width) }
     @inlinable
     internal var rows: Int { Int(bitPattern: height) }
+
+    /// The index in `storage` of the pixel at `x`, `y`.
+    @inlinable
+    internal func offset(x: Ordinal, y: Ordinal) -> Int {
+        let column = Int(bitPattern: x)
+        let row = Int(bitPattern: y)
+        return row * columns + column
+    }
 
     @inlinable
     internal init(width: Cardinal, height: Cardinal, valid pixels: [Pixel]) {
@@ -781,34 +789,6 @@ extension Raster {
             inside: coverage == .covered,
             steps: steps
         )
-    }
-}
-
-extension Raster {
-    @available(
-        *,
-        deprecated,
-        message: "rewrite: steps(row: Ordinal(UInt($0)), rows: Cardinal(UInt($1)), reach: Cardinal(UInt($2)), inside: $3)"
-    )
-    @inlinable
-    public static func steps(row: Int, rows: Int, reach: Int, inside: (_ row: Int) -> Bool) -> (within: Int, without: Int) {
-        steps(row, of: rows, out: reach, inside: inside)
-    }
-
-    @available(
-        *,
-        deprecated,
-        message: "rewrite: outline(column: Ordinal(UInt($0)), columns: Cardinal(UInt($1)), reach: Cardinal(UInt($2)), coverage: $3 ? .covered : .uncovered, steps: $4)"
-    )
-    @inlinable
-    public static func outline<Scalar: BinaryFloatingPoint>(
-        column: Int,
-        columns: Int,
-        reach: Int,
-        inside: Bool,
-        steps: (_ column: Int) -> (within: Int, without: Int)
-    ) -> Scalar {
-        outline(column, of: columns, out: reach, inside: inside, steps: steps)
     }
 }
 

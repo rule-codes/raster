@@ -62,7 +62,6 @@ let package = Package(
             dependencies: [
                 .target(name: "Raster"),
                 .target(name: "Raster Pixel"),
-                .product(name: "Pixel", package: "pixel"),
             ]
         ),
         .testTarget(

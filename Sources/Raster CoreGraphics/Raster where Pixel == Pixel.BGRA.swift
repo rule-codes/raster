@@ -1,9 +1,8 @@
 #if CoreGraphics && canImport(CoreGraphics)
     import CoreFoundation
     public import CoreGraphics
-    public import Pixel
     public import Raster
-    import Raster_Pixel
+    public import Raster_Pixel
 
     extension Raster where Pixel == Pixel::Pixel.BGRA {
         /// The image's pixels in sRGB, BGRA8 premultiplied, packed; nil when it cannot be drawn into them.

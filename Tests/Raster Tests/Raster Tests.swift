@@ -34,18 +34,24 @@ extension `Raster Tests` {
 
     /// A raster whose pixel at (x, y) is `10 * y + x`, so every pixel names its own position.
     fileprivate static func grid(_ width: Cardinal, _ height: Cardinal) -> Raster<Double> {
-        Raster(width: width, height: height) { x, y in Double(10 * Int(bitPattern: y) + Int(bitPattern: x)) }
+        Raster(width: width, height: height) { x, y in
+            let column = Int(bitPattern: x)
+            let row = Int(bitPattern: y)
+            return Double(10 * row + column)
+        }
     }
 
     /// A raster of varied values, the same every time.
     fileprivate static func varied(_ width: Cardinal, _ height: Cardinal) -> Raster<Double> {
         Raster(width: width, height: height) { x, y in
-            Double((Int(bitPattern: x) * 7 + Int(bitPattern: y) * 13 + Int(bitPattern: x) * Int(bitPattern: y) * 5) % 17)
+            let column = Int(bitPattern: x)
+            let row = Int(bitPattern: y)
+            return Double((column * 7 + row * 13 + column * row * 5) % 17)
         }
     }
 
     fileprivate static func close(_ first: Raster<Double>, _ second: Raster<Double>, within tolerance: Double = 1e-12) -> Bool {
-        first.zip(second) { abs($0 - $1) <= tolerance }?.reduce(true) { $0 && $1 } ?? false
+        first.zip(second) { abs($0 - $1) <= tolerance }?.pixels.allSatisfy { $0 } ?? false
     }
 
     fileprivate static func mean(_ raster: Raster<Double>) -> Double {
@@ -76,7 +82,9 @@ extension `Raster Tests` {
             var visited: [String] = []
             let raster = Raster(width: 2, height: 2) { x, y in
                 visited.append("\(x),\(y)")
-                return Int(bitPattern: x) + 10 * Int(bitPattern: y)
+                let column = Int(bitPattern: x)
+                let row = Int(bitPattern: y)
+                return column + 10 * row
             }
             #expect(raster.pixels == [0, 1, 10, 11])
             #expect(visited == ["0,0", "1,0", "0,1", "1,1"])
@@ -567,8 +575,10 @@ extension `Raster Tests` {
             let down = try Raster<Double>.Kernel(weights: [3.0, 1, 0])
             let blurred = raster.convolved(horizontal: across, vertical: down, edge: .extend, mixing: `Raster Tests`.mix)
             let expected = Raster(width: 7, height: 7) { x, y in
-                let column = 3 - Int(bitPattern: x) + 1
-                let row = 3 - Int(bitPattern: y) + 1
+                let x = Int(bitPattern: x)
+                let y = Int(bitPattern: y)
+                let column = 3 - x + 1
+                let row = 3 - y + 1
                 guard (0..<3).contains(column), (0..<3).contains(row) else { return 0.0 }
                 return across.weights[column] * down.weights[row]
             }
@@ -984,7 +994,11 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
         /// triangles sampled over it, with positions held in a scalar: every position and fraction is exact in
         /// Float16, which goes the general way, so each scalar must give the same numbers.
         fileprivate static func results<Scalar: BinaryFloatingPoint>(as scalar: Scalar.Type) -> [Double] {
-            let raster = Raster<Double>(width: 7, height: 5) { x, y in Double(Int(bitPattern: x) * 3 + Int(bitPattern: y) * 11) }
+            let raster = Raster<Double>(width: 7, height: 5) { x, y in
+                let column = Int(bitPattern: x)
+                let row = Int(bitPattern: y)
+                return Double(column * 3 + row * 11)
+            }
             func mix(_ from: Double, _ to: Double, _ parameter: Scalar) -> Double { from + (to - from) * Double(parameter) }
             var results: [Double] = []
             let quarter: Scalar = 1 / 4
@@ -1670,7 +1684,9 @@ extension `Raster Tests`.`A cascade of boxes blurs in time that does not grow wi
                 let cascade = try Raster<Pair>.Cascade<Double>.gaussian(deviation: deviation, count: count)
                 #expect(abs(cascade.variance - deviation * deviation) < 1e-9 * deviation * deviation)
                 #expect(cascade.end >= 0 && cascade.end < 1)
-                #expect(Int(bitPattern: cascade.reach) == Int(bitPattern: count) * (Int(bitPattern: cascade.radius) + 1))
+                let passes = Int(bitPattern: count)
+                let radius = Int(bitPattern: cascade.radius)
+                #expect(Int(bitPattern: cascade.reach) == passes * (radius + 1))
                 let kernel = cascade.kernel
                 #expect(kernel.radius == cascade.reach)
                 #expect(abs(kernel.weights.reduce(0, +) - 1) < 1e-12)

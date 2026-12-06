@@ -27,7 +27,8 @@ extension Raster.Kernel {
 
     @inlinable
     public static func box(radius: Cardinal) -> Self {
-        let count = 2 * Int(bitPattern: radius) + 1
+        let reach = Int(bitPattern: radius)
+        let count = 2 * reach + 1
         return Self(normalized: [Scalar](repeating: 1 / Scalar(count), count: count))
     }
 
