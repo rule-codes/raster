@@ -1,5 +1,5 @@
 extension Raster {
-    public struct Kernel<Scalar: BinaryFloatingPoint> {
+    @frozen public struct Kernel<Scalar: BinaryFloatingPoint> {
         public let weights: [Scalar]
 
         @inlinable

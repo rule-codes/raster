@@ -1,29 +1,18 @@
 public import Direction
 
 extension Raster {
-    /// The area a polygon covers of each pixel, one pixel row at a time.
-    ///
-    /// A row is cut into bands at every height where a side ends or two sides cross, so inside a band the
-    /// sides keep their order from left to right. Walking them in that order gives the winding number
-    /// between each pair of neighbours; where the rule turns from outside to inside, or back, the side is a
-    /// boundary of the filled region, and the area to its right is added or taken away.
     @usableFromInline
     internal struct Fill<Scalar: BinaryFloatingPoint> {
         @usableFromInline
         internal let rule: Direction::Direction.Winding.Rule
-        /// The pixel column that working column 0 stands for.
         @usableFromInline
         internal let origin: Int
-        /// Per working column: the area of the pixel right of the boundaries that pass through it.
         @usableFromInline
         internal var area: [Scalar]
-        /// Per working column: the band heights that start (or stop) covering every pixel from here on.
         @usableFromInline
         internal var cover: [Scalar]
-        /// As `cover`, counting bands instead of adding their heights.
         @usableFromInline
         internal var full: [Int]
-        /// Per working column: whether a boundary passes through the pixel in this row.
         @usableFromInline
         internal var touched: [Bool]
         @usableFromInline
@@ -46,8 +35,6 @@ extension Raster {
 }
 
 extension Raster.Fill {
-    /// Adds the area right of a boundary that runs from `above` to `below` across a band of `height`.
-    /// `sign` is +1 where the filled region begins at the boundary and −1 where it ends there.
     @inlinable
     internal mutating func add(above: Scalar, below: Scalar, height: Scalar, sign: Int) {
         let span = area.count
@@ -86,8 +73,6 @@ extension Raster.Fill {
         full[end] += sign
     }
 
-    /// Fills the band between two heights. With `splitting`, a band in which sides cross is first cut at
-    /// the crossings; the pieces are then filled as they are.
     @inlinable
     internal mutating func band(from upper: Scalar, to lower: Scalar, splitting: Bool) {
         entries.removeAll(keepingCapacity: true)
@@ -152,7 +137,6 @@ extension Raster.Fill {
         bands += 1
     }
 
-    /// Fills pixel row `row` from the active sides.
     @inlinable
     internal mutating func sweep(_ row: Int) {
         let upper = Scalar(row)
@@ -174,10 +158,6 @@ extension Raster.Fill {
 }
 
 extension Raster.Fill where Pixel: BinaryFloatingPoint {
-    /// Writes the row's coverage to `output` from `offset` on, and clears the row.
-    ///
-    /// A pixel no boundary passes through is covered over whole bands only: all of them is exactly 1 and
-    /// none exactly 0, whatever the rounding of their heights.
     @inlinable
     internal mutating func write(into output: inout [Pixel], at offset: Int) {
         var run: Scalar = 0
@@ -203,7 +183,6 @@ extension Raster.Fill where Pixel: BinaryFloatingPoint {
         full[area.count] = 0
     }
 
-    /// The coverage of the pixels `columns` wide and `rows` tall from (`left`, `top`), row by row.
     @inlinable
     internal static func coverage(
         of sides: [Side],

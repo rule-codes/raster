@@ -1,8 +1,5 @@
 extension Raster {
-    /// The same extended box filter applied `count` times along one axis: each pass replaces a pixel by the
-    /// mean of the `2 × radius + 1` pixels around it, with the two pixels just beyond weighted by `end`.
-    /// A pass costs the same whatever its radius, because its sum slides along the line.
-    public struct Cascade<Scalar: BinaryFloatingPoint> {
+    @frozen public struct Cascade<Scalar: BinaryFloatingPoint> {
         public let count: Cardinal
         public let radius: Cardinal
         public let end: Scalar
@@ -22,13 +19,9 @@ extension Raster.Cascade: Hashable {}
 extension Raster.Cascade: Sendable where Scalar: Sendable {}
 
 extension Raster.Cascade {
-    /// The cascade that changes nothing.
     @inlinable
     public static var identity: Self { Self(passes: .zero, radius: .zero, end: 0) }
 
-    /// The cascade of `count` equal passes whose variance is `deviation` squared exactly: each pass takes a
-    /// share `deviation² / count` of it, with the largest whole radius whose box alone stays below that share
-    /// and `end` making up the rest.
     @inlinable
     public static func gaussian(deviation: Scalar, count: Cardinal = 5) throws(Raster.Kernel<Scalar>.Error) -> Self {
         let passes = Int(bitPattern: count)
@@ -42,19 +35,15 @@ extension Raster.Cascade {
         return try Self(count: count, radius: Cardinal(UInt(radius)), end: Swift.min(Swift.max(end, 0), 1))
     }
 
-    /// How far the whole cascade reads beyond a pixel on each side.
     @inlinable
     public var reach: Cardinal { Cardinal(UInt(passes * (width + 1))) }
 
-    /// The number of passes as a signed word.
     @inlinable
     internal var passes: Int { Int(bitPattern: count) }
 
-    /// The radius of each pass as a signed word.
     @inlinable
     internal var width: Int { Int(bitPattern: radius) }
 
-    /// The variance of the whole cascade, in squared pixels.
     @inlinable
     public var variance: Scalar {
         let reach = Scalar(width + 1)
@@ -62,7 +51,6 @@ extension Raster.Cascade {
         return Scalar(passes) * (inner + 2 * end * reach * reach) / (Scalar(2 * width + 1) + 2 * end)
     }
 
-    /// The weights of the whole cascade as one kernel, for comparing it with another.
     @inlinable
     public var kernel: Raster.Kernel<Scalar> {
         var box = [Scalar](repeating: 1, count: 2 * width + 3)
@@ -92,8 +80,6 @@ extension Raster.Cascade {
 }
 
 extension Raster where Pixel: SIMD, Pixel.Scalar: BinaryFloatingPoint {
-    /// Each pixel replaced by the cascade's weighted mean of its row neighbours, then the same down the
-    /// columns of the result, reading beyond the raster through `edge`.
     @inlinable
     public func smoothed(
         horizontal: Cascade<Pixel.Scalar>,
@@ -104,8 +90,6 @@ extension Raster where Pixel: SIMD, Pixel.Scalar: BinaryFloatingPoint {
         return smoothed(horizontal, down: false, edge: edge).smoothed(vertical, down: true, edge: edge)
     }
 
-    /// One axis of `smoothed(horizontal:vertical:edge:)`. The lines are first lengthened by the cascade's
-    /// reach through `edge`; each pass then shortens them by its own reach, so the last gives the raster's size.
     @inlinable
     internal func smoothed(_ cascade: Cascade<Pixel.Scalar>, down: Bool, edge: Edge) -> Self {
         guard cascade.passes > 0 else { return self }

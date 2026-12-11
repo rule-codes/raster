@@ -1,22 +1,11 @@
 extension Raster {
-    /// A triangle made ready for sampling at pixel centres, the same way by the renderer in pure Swift and on a
-    /// GPU.
-    ///
-    /// Each edge is measured from the same end whichever triangle it belongs to, so two triangles that share
-    /// an edge compute the same number for a centre, with opposite signs, and exactly one of them takes a
-    /// centre that lies on the edge.
-    public struct Facet<Scalar: BinaryFloatingPoint> {
-        /// The edges opposite the first, second and third corner, in the order that keeps the inside on one side.
+    @frozen public struct Facet<Scalar: BinaryFloatingPoint> {
         @usableFromInline
         internal let edges: InlineArray<3, Border>
-        /// The corners' depths, in the order of `edges`.
         @usableFromInline
         internal let depths: InlineArray<3, Scalar>
-        /// Whether the second and third corner were exchanged to turn the triangle the working way round.
         @usableFromInline
         internal let exchanged: Bool
-        /// Below every depth `sample` can give: the least corner depth less a margin larger than the rounding
-        /// of the weights and their sum, so that a depth already lower than this is never beaten by the triangle.
         @usableFromInline
         internal let floor: Scalar
         @usableFromInline
@@ -24,7 +13,6 @@ extension Raster {
         @usableFromInline
         internal let high: (x: Scalar, y: Scalar)
 
-        /// `nil` for a triangle with a coordinate that is not finite, and for one without area.
         @inlinable
         public init?(_ triangle: InlineArray<3, Point<3, Scalar>>) {
             let first = triangle[0]
@@ -54,22 +42,17 @@ extension Raster {
 }
 
 extension Raster.Facet {
-    /// The weights on the triangle's corners as they were given, and the depth, at a point the triangle
-    /// takes; `nil` at a point it does not take.
     @inlinable
     public func sample(x: Scalar, y: Scalar) -> (weights: InlineArray<3, Scalar>, depth: Scalar)? {
         sample(x: x, levels: levels(y: y))
     }
 
-    /// What each edge's measure takes from the height alone, the same for every centre of a row.
     @inlinable
     @inline(__always)
     internal func levels(y: Scalar) -> InlineArray<3, Scalar> {
         [edges[0].level(y: y), edges[1].level(y: y), edges[2].level(y: y)]
     }
 
-    /// `sample(x:y:)` at a centre of the row whose `levels(y:)` are given: the same numbers, with the
-    /// part each edge's measure takes from the height worked out once for the row.
     @inlinable
     @inline(__always)
     internal func sample(x: Scalar, levels: InlineArray<3, Scalar>) -> (weights: InlineArray<3, Scalar>, depth: Scalar)? {
@@ -90,13 +73,6 @@ extension Raster.Facet {
 }
 
 extension Raster.Facet {
-    /// Columns of the row whose centres lie at `y`, among those from `first` up to `end`, outside which the
-    /// triangle takes no centre: the row's scan may be held to them and finds what it would find in all.
-    ///
-    /// Along a row an edge's measure only rises or only falls, in rounded arithmetic as in exact, so the
-    /// centres an edge admits are all those from some column on, or all those up to one. Where the measure
-    /// crosses zero is solved for, a column is kept to either side of it, and the bound is used only once
-    /// the edge is seen to refuse the centre just beyond it. A bound that rounding put wrong is not used.
     @inlinable
     internal func span(y: Scalar, from first: Int, to end: Int) -> (first: Int, end: Int) {
         let half: Scalar = 1 / 2
@@ -126,9 +102,6 @@ extension Raster.Facet {
 }
 
 extension Raster.Facet {
-    /// The corners' shares of what follows perspective at a point, from its weights in the raster's plane: each
-    /// weight over its corner's divisor (the fourth clip coordinate), the three made to add up to one; nil where
-    /// they add up to nothing or to no number.
     @inlinable
     @inline(__always)
     public static func shares(_ weights: InlineArray<3, Scalar>, over divisors: InlineArray<3, Scalar>) -> InlineArray<3, Scalar>? {

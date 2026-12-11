@@ -1,7 +1,7 @@
 public import Geometry
 
 extension Raster {
-    public struct Region: Hashable, Sendable {
+    @frozen public struct Region: Hashable, Sendable {
         public var x: Ordinal
         public var y: Ordinal
         public var width: Cardinal
@@ -18,9 +18,6 @@ extension Raster {
 }
 
 extension Raster.Region {
-    /// The smallest region of whole pixels, inside a raster of the given size, whose squares hold every
-    /// part of `rectangle` that lies on that raster. A rectangle off the raster, or with a bound that is
-    /// not a number, gives a region without pixels.
     @inlinable
     public init<Scalar: BinaryFloatingPoint, Space>(
         enclosing rectangle: Geometry<Scalar, Space>.Rectangle,

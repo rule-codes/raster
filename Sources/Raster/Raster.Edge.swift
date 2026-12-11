@@ -1,5 +1,5 @@
 extension Raster {
-    public enum Edge {
+    @frozen public enum Edge {
         case extend
         case wrap
         case mirror

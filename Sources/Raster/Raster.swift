@@ -2,7 +2,7 @@ public import Direction
 public import Geometry
 public import Numeric
 
-public struct Raster<Pixel> {
+@frozen public struct Raster<Pixel> {
     public let width: Cardinal
     public let height: Cardinal
     @usableFromInline
@@ -129,8 +129,6 @@ extension Raster {
         self.init(width: Cardinal(UInt(wide)), height: Cardinal(UInt(tall)), valid: pixels)
     }
 
-    /// Where each of some lengths starts when they follow one another a gap apart, and where the last one
-    /// ends; `nil` when that does not fit a signed word.
     @inlinable
     internal static func starts(of lengths: [Int], gap: Int) -> (starts: [Int], end: Int)? {
         var starts: [Int] = []
@@ -220,10 +218,6 @@ extension Raster {
         }
     }
 
-    /// Values on a lattice read between its points: `value` at each whole column and row, mixed across by the
-    /// fraction to the right, then down by the fraction below, each value read and each mix made only where it
-    /// counts, so a point on a column or a row reads that column or row alone. The renderer in pure Swift and a
-    /// GPU's kernels both read pixels this way; a reader decides what lies beyond the lattice's edge.
     @inlinable
     @inline(__always)
     public static func bilinear<Scalar: BinaryFloatingPoint, Value, Failure: Swift::Error>(
@@ -322,7 +316,6 @@ extension Raster {
     @inlinable
     internal var rows: Int { Int(bitPattern: height) }
 
-    /// The index in `storage` of the pixel at `x`, `y`.
     @inlinable
     internal func offset(x: Ordinal, y: Ordinal) -> Int {
         let column = Int(bitPattern: x)
@@ -382,7 +375,6 @@ extension Raster {
         return outside(column: column, row: row, edge: edge)
     }
 
-    /// The pixel `edge` puts at a position outside the raster.
     @inlinable
     internal func outside(column: Int, row: Int, edge: Edge) -> Pixel {
         if case .constant(let pixel) = edge { return pixel }
@@ -390,8 +382,6 @@ extension Raster {
         return storage[edge.position(row, in: rows) * columns + edge.position(column, in: columns)]
     }
 
-    /// The average `chain` describes, taken along the rows or down the columns. Away from the border the
-    /// pixels are read straight from storage.
     @inlinable
     internal func smeared<Scalar: BinaryFloatingPoint, Failure: Swift::Error>(
         _ chain: Chain<Scalar>,
@@ -443,7 +433,6 @@ extension Raster {
         return try mix(first, self[column: column + 1, row: row, edge: edge], fraction)
     }
 
-    /// `value` rounded to a whole number and held between two bounds; the lower bound for a value that is not a number.
     @inlinable
     internal static func whole<Scalar: BinaryFloatingPoint>(
         _ value: Scalar,
@@ -457,7 +446,6 @@ extension Raster {
         return word(rounded)
     }
 
-    /// Where a region starts along one axis, as a signed word that leaves room to add the region's extent.
     @inlinable
     internal static func origin(_ position: Ordinal) -> Int {
         let limit = Int.max / 4
@@ -478,8 +466,6 @@ extension Raster {
         return Int(Swift.min(Swift.max(value.rounded(.down), -limit), limit))
     }
 
-    /// A whole number as a scalar; for `Double` and `Float` by the processor's own conversion, which gives
-    /// the number the general one gives without going through it.
     @inlinable
     @inline(__always)
     internal static func real<Scalar: BinaryFloatingPoint>(_ value: Int) -> Scalar {
@@ -488,7 +474,6 @@ extension Raster {
         return Scalar(value)
     }
 
-    /// A scalar that holds a whole number in a word's range, as that word.
     @inlinable
     @inline(__always)
     internal static func word<Scalar: BinaryFloatingPoint>(_ value: Scalar) -> Int {
@@ -499,7 +484,6 @@ extension Raster {
 }
 
 extension Raster {
-    /// The mean over all pixels of `error(mine, theirs)`, or `nil` for rasters of different sizes or with no pixels.
     @inlinable
     public func mean<Scalar: BinaryFloatingPoint, Failure: Swift::Error>(
         against other: Self,
@@ -511,9 +495,6 @@ extension Raster {
         return sum / Scalar(pixels.count)
     }
 
-    /// For each tile of `tile` by `tile` pixels counted from the top left, the mean over its pixels of
-    /// `error(mine, theirs)`, as a raster of tiles; a tile at the right or bottom edge holds the pixels left there.
-    /// `nil` for rasters of different sizes or with no pixels, and for a tile of no pixels.
     @inlinable
     public func means<Scalar: BinaryFloatingPoint, Failure: Swift::Error>(
         against other: Self,
@@ -538,10 +519,6 @@ extension Raster {
         return Raster<Scalar>(width: Cardinal(UInt(across)), height: Cardinal(UInt(down)), valid: means)
     }
 
-    /// Peak signal-to-noise ratio in decibels: ten times the base-ten logarithm of `peak` squared over the
-    /// mean squared error, where `squared` gives one pixel pair's squared error averaged over its channels.
-    /// Rasters with no error at all give +∞, and so do two empty rasters; rasters of different sizes,
-    /// which the ratio cannot compare, give `nil`.
     @inlinable
     public func psnr<Scalar: BinaryFloatingPoint & Exponential.`Protocol`, Failure: Swift::Error>(
         against other: Self,
@@ -555,10 +532,6 @@ extension Raster {
 }
 
 extension Raster {
-    /// For each pixel of `region`, `pixel` of the nearest triangle that takes the pixel's centre, and `empty`
-    /// where none does. A triangle is three points whose x and y are raster positions and whose z is depth.
-    /// `pixel` is given the triangle's position in the sequence, the centre's barycentric weights on the
-    /// triangle's three corners, and the depth those weights give.
     @inlinable
     public static func fragments<Scalar: BinaryFloatingPoint, Failure: Swift::Error>(
         of triangles: some Swift::Sequence<InlineArray<3, Point<3, Scalar>>>,
@@ -584,9 +557,6 @@ extension Raster {
         }
     }
 
-    /// `fragments(of:in:empty:_:)` for a pixel that needs no weights: `pixel` is given the triangle's position
-    /// in the sequence and the depth at the centre. The same triangle wins each pixel, at the same depth, and
-    /// the winner is not measured a second time.
     @inlinable
     public static func fragments<Scalar: BinaryFloatingPoint, Failure: Swift::Error>(
         of triangles: some Swift::Sequence<InlineArray<3, Point<3, Scalar>>>,
@@ -608,8 +578,6 @@ extension Raster {
         }
     }
 
-    /// The triangles made ready, and for each pixel of `region`, row by row, the position in the sequence of
-    /// the nearest triangle that takes the pixel's centre, or -1 where none does, with its depth there.
     @inlinable
     internal static func nearest<Scalar: BinaryFloatingPoint>(
         of triangles: some Swift::Sequence<InlineArray<3, Point<3, Scalar>>>,
@@ -669,7 +637,6 @@ extension Raster {
         return (facets, winners, depths)
     }
 
-    /// `fragments(of:in:empty:_:)` over the whole raster of the given size.
     @inlinable
     public static func fragments<Scalar: BinaryFloatingPoint, Failure: Swift::Error>(
         of triangles: some Swift::Sequence<InlineArray<3, Point<3, Scalar>>>,
@@ -681,7 +648,6 @@ extension Raster {
         try fragments(of: triangles, in: Region(x: .zero, y: .zero, width: width, height: height), empty: empty, pixel)
     }
 
-    /// `fragments(of:in:empty:_:)` without weights, over the whole raster of the given size.
     @inlinable
     public static func fragments<Scalar: BinaryFloatingPoint, Failure: Swift::Error>(
         of triangles: some Swift::Sequence<InlineArray<3, Point<3, Scalar>>>,
@@ -695,8 +661,6 @@ extension Raster {
 }
 
 extension Raster where Pixel: BinaryFloatingPoint {
-    /// For each pixel of `region`, the part of its square that lies inside `path` under `rule`, from 0 to 1.
-    /// The path is in raster space, and curves are made straight to within `tolerance` first.
     @inlinable
     public static func coverage<Scalar: BinaryFloatingPoint & Numeric.Transcendental, Space>(
         of path: Geometry<Scalar, Space>.Path,
@@ -736,7 +700,6 @@ extension Raster where Pixel: BinaryFloatingPoint {
         return Self(width: region.width, height: region.height, valid: pixels)
     }
 
-    /// `coverage(of:rule:in:tolerance:)` over the whole raster of the given size.
     @inlinable
     public static func coverage<Scalar: BinaryFloatingPoint & Numeric.Transcendental, Space>(
         of path: Geometry<Scalar, Space>.Path,
@@ -755,9 +718,6 @@ extension Raster where Pixel: BinaryFloatingPoint {
 }
 
 extension Raster {
-    /// The first pass of the distance to an outline, at one point of a column of `rows`: how many whole steps up
-    /// or down the nearest point inside and the nearest outside lie, searched out to `reach` steps, or -1 for one
-    /// that lies further. `inside` says whether the point at a row of the same column is inside.
     @inlinable
     @inline(__always)
     public static func steps(
@@ -769,10 +729,6 @@ extension Raster {
         steps(Int(bitPattern: row), of: Int(bitPattern: rows), out: Int(bitPattern: reach), inside: inside)
     }
 
-    /// The second pass: the signed distance in steps from a point of a row of `columns` to the outline, exact
-    /// out to `reach` steps and `reach + 1` beyond, measured from the middle of the step that crosses it, so a
-    /// point next to the outline is half a step from it: negative where the point is `.covered`, positive where
-    /// it is `.uncovered`. `steps` gives the first pass's answer at each column of the row.
     @inlinable
     @inline(__always)
     public static func outline<Scalar: BinaryFloatingPoint>(

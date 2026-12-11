@@ -1,6 +1,4 @@
 extension Raster.Fill {
-    /// One straight side of a polygon, stored from its upper end (the smaller y) to its lower end.
-    /// `turn` is +1 when the polygon runs along it towards larger y and −1 when it runs the other way.
     @usableFromInline
     internal struct Side {
         @usableFromInline
@@ -16,7 +14,6 @@ extension Raster.Fill {
         @usableFromInline
         internal let high: Scalar
 
-        /// `nil` for a side along a row, which bounds no area between rows.
         @inlinable
         internal init?(from start: (x: Scalar, y: Scalar), to end: (x: Scalar, y: Scalar)) {
             guard start.y != end.y else { return nil }
@@ -37,7 +34,6 @@ extension Raster.Fill {
 }
 
 extension Raster.Fill.Side {
-    /// Where the side is at height `y`: its own end exactly at or beyond an end, and never outside its span.
     @inlinable
     internal func x(at y: Scalar) -> Scalar {
         if y <= top.y { return top.x }

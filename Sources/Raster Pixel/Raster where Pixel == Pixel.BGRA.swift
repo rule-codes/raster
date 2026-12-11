@@ -4,25 +4,19 @@
     public import Raster
     public import Standard_Library_Extensions_Span
 
-    /// A raster of BGRA8 pixels is a `Raster<Pixel.BGRA>`: pixels, premultiplied, in sRGB, stored packed.
     extension Raster where Pixel == Pixel::Pixel.BGRA {
-        /// Reads `height` rows of `width` pixels from bytes in blue, green, red, alpha order, rows `stride` bytes apart.
-        /// Row padding is dropped. Without a `stride` the rows are packed, `width × 4` bytes apart.
         public init(width: Cardinal, height: Cardinal, stride: Cardinal? = nil, bytes: [UInt8]) throws(Pixel::Pixel.BGRA.Error) {
             self = try bytes.span.bytes.withUnsafeBytes { source throws(Pixel::Pixel.BGRA.Error) in
                 try unsafe Self.read(width: width, height: height, stride: stride, source)
             }
         }
 
-        /// `init(width:height:stride:bytes:)` of bytes in memory, such as a pixel buffer's or a stored entry's: every
-        /// pixel is checked, then the rows are copied out once, in one piece when they are packed.
         public init(width: Cardinal, height: Cardinal, stride: Cardinal? = nil, bytes: borrowing Span.Raw) throws(Pixel::Pixel.BGRA.Error) {
             self = try bytes.withUnsafeBytes { source throws(Pixel::Pixel.BGRA.Error) in
                 try unsafe Self.read(width: width, height: height, stride: stride, source)
             }
         }
 
-        /// The raster both initializers read: the sizes checked against the bytes, then the pixels.
         static func read(width: Cardinal, height: Cardinal, stride: Cardinal?, _ source: UnsafeRawBufferPointer) throws(Pixel::Pixel.BGRA.Error) -> Self {
             guard let columns = Int(exactly: width), let rows = Int(exactly: height) else { throw .overflow }
             let (row, wide) = columns.multipliedReportingOverflow(by: 4)
@@ -40,9 +34,6 @@
             }
         }
 
-        /// The pixels of `rows` rows of `columns` pixels, rows `step` bytes apart; the sizes are already checked.
-        /// A pixel is its four bytes in the order they are read, so the rows are checked and then copied whole.
-        /// Rows of no pixels hold nothing to read, however many bytes lie between them.
         static func pixels(columns: Int, rows: Int, step: Int, _ source: UnsafeRawBufferPointer) throws(Pixel::Pixel.BGRA.Error) -> [Pixel::Pixel.BGRA] {
             guard columns > 0 else { return [] }
             if let fault = unsafe fault(columns: columns, rows: rows, step: step, source) {
@@ -65,9 +56,6 @@
             }
         }
 
-        /// The first pixel, in reading order, whose blue, green or red is above its alpha, or nil. Each row is read as
-        /// little-endian words of a pixel each, alpha in the top byte, and a level above alpha makes alpha less that
-        /// level wrap to a word with its top bit set; a row with such a word is read again for the first.
         static func fault(columns: Int, rows: Int, step: Int, _ source: UnsafeRawBufferPointer) -> (x: Int, y: Int)? {
             var y = 0
             while y < rows {
@@ -93,11 +81,8 @@
             return nil
         }
 
-        /// The pixels as bytes, blue, green, red, alpha, `width * 4` bytes a row, no padding.
         public var bytes: [UInt8] { pixels.withUnsafeBytes { unsafe [UInt8]($0) } }
 
-        /// Peak signal-to-noise ratio in dB over the colour channels, alpha aside; equal pictures give +∞,
-        /// and pictures of different sizes, which PSNR cannot compare, give `nil`.
         public func psnr(against other: Self) -> Double? {
             psnr(against: other, peak: 255) { p, q in
                 let (blue, green, red) = (Int(p.blue) - Int(q.blue), Int(p.green) - Int(q.green), Int(p.red) - Int(q.red))

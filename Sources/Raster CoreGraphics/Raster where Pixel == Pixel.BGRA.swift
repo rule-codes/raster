@@ -5,7 +5,6 @@
     public import Raster_Pixel
 
     extension Raster where Pixel == Pixel::Pixel.BGRA {
-        /// The image's pixels in sRGB, BGRA8 premultiplied, packed; nil when it cannot be drawn into them.
         public init?(image: CGImage) {
             var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
             guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
@@ -37,7 +36,6 @@
     }
 
     extension Raster where Pixel == Pixel::Pixel.BGRA {
-        /// The pixels as an sRGB image, BGRA8 premultiplied.
         public var image: CGImage? {
             guard
                 let wide = Int(exactly: width),

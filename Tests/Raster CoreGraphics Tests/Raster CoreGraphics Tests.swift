@@ -9,7 +9,6 @@ enum `Raster CoreGraphics Tests` {}
 
 #if CoreGraphics && canImport(CoreGraphics)
     extension `Raster CoreGraphics Tests` {
-        /// Three by two opaque pixels of different levels, and one transparent pixel, as blue, green, red, alpha.
         static func raster() throws(Pixel.BGRA.Error) -> Raster<Pixel.BGRA> {
             let bytes: [UInt8] = [
                 0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255,
