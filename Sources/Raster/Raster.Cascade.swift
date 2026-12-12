@@ -53,19 +53,28 @@ extension Raster.Cascade {
 
     @inlinable
     public var kernel: Raster.Kernel<Scalar> {
-        var box = [Scalar](repeating: 1, count: 2 * width + 3)
-        box[0] = end
-        box[2 * width + 2] = end
+        let span = 2 * width + 3
         let total = Scalar(2 * width + 1) + 2 * end
-        box = box.map { $0 / total }
-        var weights: [Scalar] = [1]
+        let inner = 1 / total
+        let outer = end / total
+        var weights = [Scalar](repeating: 0, count: 1 + passes * (span - 1))
+        weights[0] = 1
+        var length = 1
         var pass = 0
         while pass < passes {
-            var next = [Scalar](repeating: 0, count: weights.count + 2 * width + 2)
-            for (i, a) in zip(weights.indices, weights) {
-                for (j, b) in zip(box.indices, box) { next[i + j] += a * b }
+            let next = length + span - 1
+            var k = next - 1
+            while k >= 0 {
+                var sum: Scalar = 0
+                var j = Swift.min(k, span - 1)
+                while j >= 0, k - j < length {
+                    sum += weights[k - j] * (j == 0 || j == span - 1 ? outer : inner)
+                    j -= 1
+                }
+                weights[k] = sum
+                k -= 1
             }
-            weights = next
+            length = next
             pass += 1
         }
         return Raster.Kernel(normalized: weights)

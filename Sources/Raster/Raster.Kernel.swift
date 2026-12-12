@@ -9,7 +9,7 @@ extension Raster {
             guard weights.allSatisfy({ $0.isFinite && $0 >= 0 }) else { throw .weight }
             let total = weights.reduce(0, +)
             guard total > 0, total.isFinite else { throw .zero }
-            self.weights = weights.map { $0 / total }
+            self.weights = total == 1 ? weights : weights.map { $0 / total }
         }
     }
 }
