@@ -15,5 +15,32 @@
                 Benchmark.consume(cascade.kernel)
             }
         }
+
+        @Test
+        func `a raster keeps one array of pixels`() {
+            let raster = Raster<Int>(width: 2, height: 2, repeating: 1)
+            let tiles = [raster, raster]
+            Self.record("Raster.Kernel.box(radius:)", expected: 1) {
+                Benchmark.consume(Raster<Int>.Kernel<Double>.box(radius: 1))
+            }
+            Self.record("Raster.init(width:height:repeating:)", expected: 1) {
+                Benchmark.consume(Raster<Int>(width: 2, height: 2, repeating: 1))
+            }
+            Self.record("Raster.init(width:height:_:)", expected: 1) {
+                Benchmark.consume(Raster<Int>(width: 2, height: 2) { _, _ in 1 })
+            }
+            Self.record("Raster.map(_:)", expected: 1) {
+                Benchmark.consume(raster.map { $0 + 1 })
+            }
+            Self.record("Raster.zip(_:_:)", expected: 1) {
+                Benchmark.consume(raster.zip(raster) { $0 + $1 })
+            }
+            Self.record("Raster.means(against:tile:_:)", expected: 1) {
+                Benchmark.consume(raster.means(against: raster, tile: 1) { Double($0 - $1) })
+            }
+            Self.record("Raster.init(tiling:columns:gap:fill:)", expected: 3) {
+                Benchmark.consume(try? Raster<Int>(tiling: tiles, columns: 2, gap: 1, fill: 0))
+            }
+        }
     }
 #endif

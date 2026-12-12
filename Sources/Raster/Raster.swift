@@ -112,9 +112,11 @@ extension Raster {
             widths[index % across] = Swift.max(widths[index % across], tiles[index].columns)
             heights[index / across] = Swift.max(heights[index / across], tiles[index].rows)
         }
-        guard let (lefts, wide) = Self.starts(of: widths, gap: space), let (tops, tall) = Self.starts(of: heights, gap: space) else {
+        guard let wide = Self.start(&widths, gap: space), let tall = Self.start(&heights, gap: space) else {
             throw .count
         }
+        let lefts = widths
+        let tops = heights
         let (count, overflow) = wide.multipliedReportingOverflow(by: tall)
         guard !overflow else { throw .count }
         var pixels = [Pixel](repeating: fill, count: count)
@@ -130,22 +132,21 @@ extension Raster {
     }
 
     @inlinable
-    internal static func starts(of lengths: [Int], gap: Int) -> (starts: [Int], end: Int)? {
-        var starts: [Int] = []
-        starts.reserveCapacity(lengths.count)
+    internal static func start(_ lengths: inout [Int], gap: Int) -> Int? {
         var end = 0
-        for length in lengths {
-            if !starts.isEmpty {
+        for index in lengths.indices {
+            if index > lengths.startIndex {
                 let (spaced, far) = end.addingReportingOverflow(gap)
                 guard !far else { return nil }
                 end = spaced
             }
-            starts.append(end)
+            let length = lengths[index]
+            lengths[index] = end
             let (next, far) = end.addingReportingOverflow(length)
             guard !far else { return nil }
             end = next
         }
-        return (starts, end)
+        return end
     }
 }
 
@@ -505,17 +506,19 @@ extension Raster {
         guard width == other.width, height == other.height, !pixels.isEmpty, side > 0 else { return nil }
         let across = (columns + side - 1) / side
         let down = (rows + side - 1) / side
-        var sums = [Scalar](repeating: 0, count: across * down)
-        var counts = [Int](repeating: 0, count: across * down)
+        var means = [Scalar](repeating: 0, count: across * down)
         for row in 0..<rows {
             for column in 0..<columns {
                 let index = row * columns + column
                 let place = row / side * across + column / side
-                sums[place] += try error(pixels[index], other.pixels[index])
-                counts[place] += 1
+                means[place] += try error(pixels[index], other.pixels[index])
             }
         }
-        let means = sums.indices.map { sums[$0] / Scalar(counts[$0]) }
+        for place in means.indices {
+            let wide = Swift.min(side, columns - place % across * side)
+            let tall = Swift.min(side, rows - place / across * side)
+            means[place] /= Scalar(wide * tall)
+        }
         return Raster<Scalar>(width: Cardinal(UInt(across)), height: Cardinal(UInt(down)), valid: means)
     }
 
