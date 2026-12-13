@@ -9,7 +9,7 @@
             let weights: [Double] = [1, 2, 1]
             let cascade = try Raster<Int>.Cascade<Double>(count: 3, radius: 1, end: 0.5)
             Self.record("Raster.Kernel.init(weights:)", expected: 1) {
-                Benchmark.consume(try? Raster<Int>.Kernel<Double>(weights: weights))
+                do { Benchmark.consume(try Raster<Int>.Kernel<Double>(weights: weights)) } catch {}
             }
             Self.record("Raster.Cascade.kernel", expected: 1) {
                 Benchmark.consume(cascade.kernel)
@@ -39,7 +39,7 @@
                 Benchmark.consume(raster.means(against: raster, tile: 1) { Double($0 - $1) })
             }
             Self.record("Raster.init(tiling:columns:gap:fill:)", expected: 3) {
-                Benchmark.consume(try? Raster<Int>(tiling: tiles, columns: 2, gap: 1, fill: 0))
+                do { Benchmark.consume(try Raster<Int>(tiling: tiles, columns: 2, gap: 1, fill: 0)) } catch {}
             }
         }
     }
