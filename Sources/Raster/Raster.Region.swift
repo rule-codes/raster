@@ -1,7 +1,7 @@
 public import Geometry
 
 extension Raster {
-    @frozen public struct Region: Hashable, Sendable {
+    @frozen public struct Region: Hashable {
         public var x: Ordinal
         public var y: Ordinal
         public var width: Cardinal

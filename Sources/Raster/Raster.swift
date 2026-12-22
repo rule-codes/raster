@@ -286,7 +286,7 @@ extension Raster {
     ) throws(Failure) -> Self {
         let wide = Int(bitPattern: width)
         let tall = Int(bitPattern: height)
-        guard wide > 0, tall > 0 else { return Self.filled(columns: wide, rows: tall) { _, _ in pixels[0] } }
+        guard wide > 0, tall > 0 else { return Self(width: width, height: height, valid: []) }
         precondition(!isEmpty, "An empty raster has no pixel to resample")
         let across: [Chain<Scalar>] = filter.chains(from: columns, to: wide)
         let down: [Chain<Scalar>] = filter.chains(from: rows, to: tall)
@@ -419,19 +419,6 @@ extension Raster {
                 }
             }
         }
-    }
-
-    @inlinable
-    internal func span<Scalar: BinaryFloatingPoint, Failure: Swift::Error>(
-        column: Int,
-        row: Int,
-        fraction: Scalar,
-        edge: Edge,
-        mixing mix: (Pixel, Pixel, Scalar) throws(Failure) -> Pixel
-    ) throws(Failure) -> Pixel {
-        let first = self[column: column, row: row, edge: edge]
-        guard fraction > 0 else { return first }
-        return try mix(first, self[column: column + 1, row: row, edge: edge], fraction)
     }
 
     @inlinable

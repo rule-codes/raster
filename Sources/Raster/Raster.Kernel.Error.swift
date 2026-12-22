@@ -1,5 +1,5 @@
 extension Raster.Kernel {
-    @frozen public enum Error: Swift::Error, Equatable, Sendable {
+    @frozen public enum Error: Swift::Error, Equatable {
         case empty
         case even
         case weight

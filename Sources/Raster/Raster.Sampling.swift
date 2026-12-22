@@ -1,5 +1,5 @@
 extension Raster {
-    @frozen public enum Sampling: Hashable, Sendable {
+    @frozen public enum Sampling: Hashable {
         case nearest
         case bilinear
     }

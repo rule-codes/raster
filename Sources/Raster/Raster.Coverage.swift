@@ -1,5 +1,5 @@
 extension Raster {
-    @frozen public enum Coverage: Sendable, Hashable {
+    @frozen public enum Coverage: Hashable {
         case covered
         case uncovered
     }

@@ -1,5 +1,5 @@
 extension Raster {
-    @frozen public enum Filter: Hashable, Sendable {
+    @frozen public enum Filter: Hashable {
         case nearest
         case box
         case triangle
