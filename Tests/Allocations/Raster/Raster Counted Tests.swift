@@ -17,6 +17,24 @@
         }
 
         @Test
+        func `a gaussian kernel keeps one array of weights`() {
+            Self.record("Raster.Kernel.gaussian(deviation:radius:)", expected: 1) {
+                do { Benchmark.consume(try Raster<Int>.Kernel<Double>.gaussian(deviation: 1.5)) } catch {}
+            }
+        }
+
+        @Test
+        func `reading a pixel or a row makes no allocation`() {
+            let raster = Raster<Int>(width: 2, height: 2, repeating: 1)
+            Self.record("Raster.subscript(x:y:)", expected: 0) {
+                Benchmark.consume(raster[x: .zero, y: .zero])
+            }
+            Self.record("Raster.row(_:)", expected: 0) {
+                Benchmark.consume(raster.row(.zero))
+            }
+        }
+
+        @Test
         func `a raster keeps one array of pixels`() {
             let raster = Raster<Int>(width: 2, height: 2, repeating: 1)
             let tiles = [raster, raster]

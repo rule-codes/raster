@@ -45,10 +45,12 @@ extension Raster.Kernel where Scalar: Exponential.`Protocol` {
         guard deviation.isFinite, deviation >= 0 else { throw .weight }
         guard deviation > 0 else { return .identity }
         let reach = radius.map { Int(bitPattern: $0) } ?? Int((3 * deviation).rounded(.up))
-        let weights = (-reach...reach).map { offset in
+        var weights = (-reach...reach).map { offset in
             let distance = Scalar(offset) / deviation
             return Scalar.exp(-distance * distance / 2)
         }
-        return try Self(weights: weights)
+        let total = weights.reduce(0, +)
+        for index in weights.indices { weights[index] /= total }
+        return Self(normalized: weights)
     }
 }
