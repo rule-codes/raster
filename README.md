@@ -10,8 +10,8 @@ Licence: AGPL 3.0 only, or the [commercial licence](https://rule.codes/licence),
 
 - `.package(url: "https://github.com/rule-codes/raster", branch: "main")`
 - `.product(name: "Raster", package: "raster")`
-- `.product(name: "Raster CoreGraphics", package: "raster")`
-- `.product(name: "Raster Pixel", package: "raster")`
+- `.product(name: "Raster CoreGraphics", package: "raster")`, which needs `traits: ["CoreGraphics"]` on the `.package` line
+- `.product(name: "Raster Pixel", package: "raster")`, which needs `traits: ["Pixel"]` on the `.package` line
 
 ## Products
 
