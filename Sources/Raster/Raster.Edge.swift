@@ -13,20 +13,26 @@ extension Raster.Edge: Sendable where Pixel: Sendable {}
 
 extension Raster.Edge {
     @inlinable
-    internal func position(_ position: Int, in count: Int) -> Int {
+    internal var isConstant: Bool {
+        if case .constant = self { true } else { false }
+    }
+
+    @inlinable
+    internal func position(_ position: Int, in length: Int) -> Int {
+        let count = Swift.min(Swift.max(length, 1), Int.max / 2)
         switch self {
         case .extend, .constant:
-            return Swift.min(Swift.max(position, 0), count - 1)
+            return Swift.min(Swift.max(position, 0), count &- 1)
 
         case .wrap:
             let remainder = position % count
-            return remainder < 0 ? remainder + count : remainder
+            return remainder < 0 ? remainder &+ count : remainder
 
         case .mirror:
             let period = 2 * count
             let remainder = position % period
-            let positive = remainder < 0 ? remainder + period : remainder
-            return positive < count ? positive : period - 1 - positive
+            let positive = remainder < 0 ? remainder &+ period : remainder
+            return positive < count ? positive : period &- 1 &- positive
         }
     }
 }

@@ -23,20 +23,25 @@ extension Raster.Kernel {
     public static var identity: Self { Self(normalized: [1]) }
 
     @inlinable
-    public var radius: Cardinal { Cardinal(UInt(weights.count / 2)) }
+    public var radius: Cardinal { Cardinal((weights.count / 2).magnitude) }
 
     @inlinable
-    public static func box(radius: Cardinal) -> Self {
-        let reach = Int(bitPattern: radius)
-        let count = 2 * reach + 1
-        return Self(normalized: [Scalar](repeating: 1 / Scalar(count), count: count))
+    public static func box(radius: Cardinal) throws(Error) -> Self {
+        let count = try taps(radius)
+        return Self(normalized: [Scalar](repeating: 1 / Scalar(count), count: Swift.max(count, 1)))
+    }
+
+    @inlinable
+    internal static func taps(_ radius: Cardinal) throws(Error) -> Int {
+        guard let reach = Int(exactly: radius), case (let sides, false) = reach.multipliedReportingOverflow(by: 2) else { throw .radius }
+        return sides &+ 1
     }
 
     @inlinable
     internal init(normalized weights: [Scalar]) { self.weights = weights }
 
     @inlinable
-    internal var chain: Raster.Chain<Scalar> { Raster.Chain(first: -(weights.count / 2), weights: weights) }
+    internal var chain: Raster.Chain<Scalar> { Raster.Chain(first: 0 &- weights.count / 2, weights: weights) }
 }
 
 extension Raster.Kernel where Scalar: Exponential.`Protocol` {
@@ -44,9 +49,9 @@ extension Raster.Kernel where Scalar: Exponential.`Protocol` {
     public static func gaussian(deviation: Scalar, radius: Cardinal? = nil) throws(Error) -> Self {
         guard deviation.isFinite, deviation >= 0 else { throw .weight }
         guard deviation > 0 else { return .identity }
-        let reach = radius.map { Int(bitPattern: $0) } ?? Int((3 * deviation).rounded(.up))
-        var weights = (-reach...reach).map { offset in
-            let distance = Scalar(offset) / deviation
+        let count = try taps(radius ?? Cardinal(Raster.whole(deviation * Scalar(3), .up, from: 0, to: .max).magnitude))
+        var weights = stride(from: 0, to: count, by: 1).map { index in
+            let distance = Scalar(index &- count / 2) / deviation
             return Scalar.exp(-distance * distance / 2)
         }
         let total = weights.reduce(0, +)

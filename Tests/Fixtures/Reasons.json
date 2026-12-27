@@ -1,0 +1,240 @@
+[
+  {
+    "place": "Sources/Raster Pixel/Raster where Pixel == Pixel.BGRA.swift pixels unseen",
+    "digest": "9c09c023b3d1febb-915aaad8c56079d0",
+    "claim": "safe",
+    "reason": "The capacity is extent.count, which Extent makes only as a product that is not negative, and the closure sets count to that same extent.count after pixels(_:step:_:) has copied extent.columns times 4 bytes for each of extent.rows rows.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster Pixel/Raster where Pixel == Pixel.BGRA.swift pixels unseen",
+    "digest": "7ce7a17bf6982d1f-915aaad8c56079d0",
+    "claim": "safe",
+    "reason": "read(width:height:stride:_:) goes on only where source.count == needed, the stride times the rows, and the stride is at least the row; so y &* step &+ length stays inside the source, and y &* row &+ length inside the memory of extent.count pixels of 4 bytes that the closure was given. The array is new, so the two never overlap.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster Pixel/Raster where Pixel == Pixel.BGRA.swift excess unseen",
+    "digest": "98a8b1fe54c5413f-1c59f446a74a7825",
+    "claim": "safe",
+    "reason": "excess(_:at:) is called only by fault(_:step:_:), with y below extent.rows and x below extent.columns, after read(width:height:stride:_:) found source.count == needed: the four bytes at y &* step &+ x &* 4 lie inside the source. An unaligned load of UInt32 takes every offset.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Cascade.swift kernel index",
+    "digest": "b99f3e493b103344-752aedc462731878",
+    "claim": "safe",
+    "reason": "weights is made in this declaration with Swift.max(2 &* spread &+ 1, 1) elements, so it has a first one.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Cascade.swift kernel index",
+    "digest": "6da1ac685035d6a5-752aedc462731878",
+    "claim": "safe",
+    "reason": "place runs from length + last down to 0 and tap from Swift.min(place, last) down to Swift.max(place - length, 0), so place - tap lies between 0 and length, which is at most passes times last: the 2 &* spread places after the first that weights was made with.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Cascade.swift kernel index",
+    "digest": "fed273dd6721ae0d-752aedc462731878",
+    "claim": "safe",
+    "reason": "place runs from length + last, at most passes times last, down to 0, and weights has 2 &* spread &+ 1 places, one more than passes times last.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Cascade.swift read index",
+    "digest": "ef10dbd3234edea3-1c59f446a74a7825",
+    "claim": "safe",
+    "reason": "smoothed(_:down:edge:) is the only caller: it reads position tap below span, at, at + 1 and at + span with at below count, where count is what the pass before left of the line less span, and position below length, which is what all passes leave. Each lies inside the line of length &+ 2 &* reach pixels.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Cascade.swift write index",
+    "digest": "b6bc1c705725f75b-1c59f446a74a7825",
+    "claim": "safe",
+    "reason": "smoothed(_:down:edge:) is the only caller: it writes at the indices of the line itself, and at positions below count, which each pass makes smaller than the line by span.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Cascade.swift smoothed arithmetic",
+    "digest": "761aa1ee1d60207f-a4eedf2ebf093faa",
+    "claim": "safe",
+    "reason": "Pixel is a SIMD vector whose Scalar is BinaryFloatingPoint, by the where clause of the extension that holds smoothed: its operators work lane by lane on floating-point numbers, which take every value and never stop.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Cascade.swift smoothed arithmetic",
+    "digest": "24f57377eb16e9da-a4eedf2ebf093faa",
+    "claim": "safe",
+    "reason": "Pixel is a SIMD vector whose Scalar is BinaryFloatingPoint, by the where clause of the extension that holds smoothed: its operators work lane by lane on floating-point numbers, which take every value and never stop.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Cascade.swift smoothed arithmetic",
+    "digest": "88c0ab5bbb3dbc87-a4eedf2ebf093faa",
+    "claim": "safe",
+    "reason": "Pixel is a SIMD vector whose Scalar is BinaryFloatingPoint, by the where clause of the extension that holds smoothed: its operators work lane by lane on floating-point numbers, which take every value and never stop.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Cascade.swift smoothed arithmetic",
+    "digest": "f478a8132af100f3-a4eedf2ebf093faa",
+    "claim": "safe",
+    "reason": "Pixel is a SIMD vector whose Scalar is BinaryFloatingPoint, by the where clause of the extension that holds smoothed: its operators work lane by lane on floating-point numbers, which take every value and never stop.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Cascade.swift smoothed arithmetic",
+    "digest": "a6045c7454c35c29-a4eedf2ebf093faa",
+    "claim": "safe",
+    "reason": "Pixel is a SIMD vector whose Scalar is BinaryFloatingPoint, by the where clause of the extension that holds smoothed: its operators work lane by lane on floating-point numbers, which take every value and never stop.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Cascade.swift smoothed arithmetic",
+    "digest": "386215c0b2aa1cdc-a4eedf2ebf093faa",
+    "claim": "safe",
+    "reason": "Pixel is a SIMD vector whose Scalar is BinaryFloatingPoint, by the where clause of the extension that holds smoothed: its operators work lane by lane on floating-point numbers, which take every value and never stop.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Cascade.swift smoothed arithmetic",
+    "digest": "67d2aef0ac00701a-a4eedf2ebf093faa",
+    "claim": "safe",
+    "reason": "Pixel is a SIMD vector whose Scalar is BinaryFloatingPoint, by the where clause of the extension that holds smoothed: its operators work lane by lane on floating-point numbers, which take every value and never stop.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Fill.swift add index",
+    "digest": "b2e2ca187adf3947-d7a524b7c02e14ab",
+    "claim": "safe",
+    "reason": "end comes from Raster.whole(high, .up, from: 0, to: span), which answers from 0 to span, and span is cells.count &- 1.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Fill.swift touch index",
+    "digest": "76f298e2de4ced81-95cd70decf0b9691",
+    "claim": "safe",
+    "reason": "add(above:below:height:sign:) is the only caller: it hands over a column from first to below end, or first where end > first, and both come from Raster.whole(_:_:from:to:) between 0 and span, which is cells.count &- 1.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Fill.swift band index",
+    "digest": "c55c4bd63999ce3a-78957f0f6a48f765",
+    "claim": "safe",
+    "reason": "passed counts the elements of order that the loop above went over, one step for each, so order.count &- passed lies between 0 and order.count.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift resampled index",
+    "digest": "bbfc6fb6470d7fab-5f4577dedcfa5c4d",
+    "claim": "safe",
+    "reason": "x is a column of narrow, which resampled made with the width of extent, and across comes from filter.chains(from:to:) with extent.columns as target, which gives one chain for each number below it.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift resampled index",
+    "digest": "5c0098112b0d7ed9-5f4577dedcfa5c4d",
+    "claim": "safe",
+    "reason": "y is a row of extent, and down comes from filter.chains(from:to:) with extent.rows as target, which gives one chain for each number below it.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift filled unseen",
+    "digest": "25b4e72cb03a9620-3378524af20a52bb",
+    "claim": "safe",
+    "reason": "The capacity is extent.count, which Extent makes only as the product of rows and columns that is not negative, and the two loops over extent.rows and extent.columns initialize one element each time and add one to initialized.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift subscript index",
+    "digest": "7450019c1fb2a9de-7b05c9eb634d82fa",
+    "claim": "safe",
+    "reason": "Every maker of a Raster gives storage extent.count elements, rows times columns, and every caller hands over a column from 0 to below columns and a row from 0 to below rows: the public subscript, cropped(to:) after holds(_:left:top:), place(_:left:top:), means, the loops of filled, and outside(column:row:edge:), whose Edge.position(_:in:) answers a place inside a raster that is not empty.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift subscript index",
+    "digest": "5018580842eaa096-7b05c9eb634d82fa",
+    "claim": "safe",
+    "reason": "Every maker of a Raster gives storage extent.count elements, rows times columns, and every caller hands over a column from 0 to below columns and a row from 0 to below rows: replace(x:y:with:) after its guard, place(_:left:top:) after holds(_:left:top:) or into the room the tiling measured, means, smoothed(_:down:edge:) within lines and length, and Fill.write(into:left:row:), whose cells end at the right border.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift subscript index",
+    "digest": "8de2a1b58c161c12-6548104eab17a58a",
+    "claim": "safe",
+    "reason": "The condition in the line before holds column between 0 and columns and row between 0 and rows, and storage has rows times columns elements.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift smeared index",
+    "digest": "80f6318d3a3096d5-dc7e1831a2d5c67c",
+    "claim": "safe",
+    "reason": "The condition before it keeps position from low to below high, so position plus chain.first, the smallest offset, and plus chain.last, the largest, lie inside the row or the column; base &+ start is that pixel of storage.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift smeared index",
+    "digest": "a6264c87c1b6277d-dc7e1831a2d5c67c",
+    "claim": "safe",
+    "reason": "The condition before it keeps position from low to below high, so position plus every offset of the chain, which lies between chain.first and chain.last, stays inside the row or the column; base &+ tap.stride is that pixel of storage.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift fragments index",
+    "digest": "1d5565fe19f6af5e-806a9c61f90df408",
+    "claim": "safe",
+    "reason": "fragment.isFound holds only for a triangle that nearest(of:in:_:) wrote as facets.count before it appended that facet to the same array.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift nearest index",
+    "digest": "765a6c831dab7313-513a263846cf106e",
+    "claim": "safe",
+    "reason": "firstColumn and endColumn come from whole(_:_:from:to:) between left and left &+ columns, firstRow and endRow between top and top &+ rows, and Facet.span(y:from:to:) only narrows the columns; so at counts a pixel of the rows times columns that fragments was made with.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Fill.swift Raster.Fill.band comparison",
+    "digest": "3b20ea453543649a",
+    "claim": "unnoticeable",
+    "reason": "For equal numbers the cut is computed as upper plus the whole height, which is lower, so no cut is added, and the two change places in order with equal below, which no later comparison can tell apart.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Fill.swift Raster.Fill.coverage comparison",
+    "digest": "4ae2348c102390bd",
+    "claim": "unnoticeable",
+    "reason": "Where the two are equal the span is 0: the fill then has only its spare cell, which write(into:left:row:) never puts into the output. Only time is saved.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.Fill.swift Raster.Fill.coverage call",
+    "digest": "1953bf8544e84526",
+    "claim": "unnoticeable",
+    "reason": "band(from:to:splitting:) takes only sides whose bottom is at or below its lower border, and sweep(_:) takes only ends strictly inside the row, so a side that ended above the row adds nothing. Only time is saved.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift Raster.nearest comparison",
+    "digest": "a8b70fdd31c0bd4e",
+    "claim": "unnoticeable",
+    "reason": "Where the two are equal the loop over the columns from first to end runs no step in any row. Only time is saved.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift Raster.nearest condition",
+    "digest": "ccff28904d323c11",
+    "claim": "unnoticeable",
+    "reason": "Facet.span(y:from:to:) leaves out only columns that Border.admits(x:y:) refuses, which facet.sample(x:levels:) refuses too, so the short and the long way find the same pixels. Only the time differs.",
+    "writer": 9863
+  },
+  {
+    "place": "Sources/Raster/Raster.swift lattice conversion",
+    "digest": "9322e327879555bd-7beb79f08fc30fe8",
+    "claim": "safe",
+    "reason": "Swift.min(reach, value) answers reach where value is no number, because it compares value < reach, so the number converted lies between -reach and reach, two to the thirtieth.",
+    "writer": 9863
+  }
+]

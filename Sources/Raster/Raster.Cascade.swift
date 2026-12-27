@@ -1,15 +1,29 @@
 extension Raster {
     @frozen public struct Cascade<Scalar: BinaryFloatingPoint> {
-        public let count: Cardinal
-        public let radius: Cardinal
+        @usableFromInline
+        internal let passes: Int
+        @usableFromInline
+        internal let width: Int
         public let end: Scalar
 
         @inlinable
         public init(count: Cardinal, radius: Cardinal, end: Scalar) throws(Kernel<Scalar>.Error) {
             guard end.isFinite, end >= 0, end <= 1 else { throw .weight }
-            self.count = count
-            self.radius = radius
+            let limit = Int.max / 8
+            guard let passes = Int(exactly: count), let width = Int(exactly: radius), width <= limit,
+                case (let inner, false) = passes.multipliedReportingOverflow(by: width),
+                case (let reach, false) = inner.addingReportingOverflow(passes), reach <= limit
+            else { throw .radius }
+            self.passes = passes
+            self.width = width
             self.end = end
+        }
+
+        @inlinable
+        internal init() {
+            self.passes = 0
+            self.width = 0
+            self.end = 0
         }
     }
 }
@@ -20,71 +34,64 @@ extension Raster.Cascade: Sendable where Scalar: Sendable {}
 
 extension Raster.Cascade {
     @inlinable
-    public static var identity: Self { Self(passes: .zero, radius: .zero, end: 0) }
+    public static var identity: Self { Self() }
+
+    @inlinable
+    public var count: Cardinal { Cardinal(passes.magnitude) }
+
+    @inlinable
+    public var radius: Cardinal { Cardinal(width.magnitude) }
 
     @inlinable
     public static func gaussian(deviation: Scalar, count: Cardinal = 5) throws(Raster.Kernel<Scalar>.Error) -> Self {
-        let passes = Int(bitPattern: count)
+        let passes = Int(clamping: count)
         guard deviation.isFinite, deviation >= 0, passes > 0 else { throw .weight }
         guard deviation > 0 else { return .identity }
         let share = deviation * deviation / Scalar(passes)
-        let radius = Int(((12 * share + 1).squareRoot() / 2 - Scalar(1) / 2).rounded(.down))
-        let reach = Scalar(radius + 1)
-        let inner = Scalar(radius) * reach * Scalar(2 * radius + 1) / 3
-        let end = (share * Scalar(2 * radius + 1) - inner) / (2 * reach * reach - 2 * share)
-        return try Self(count: count, radius: Cardinal(UInt(radius)), end: Swift.min(Swift.max(end, 0), 1))
+        let limit = Int.max / 8
+        let radius = Raster.whole((share * Scalar(12) + Scalar(1)).squareRoot() / 2 - Scalar(1) / 2, .down, from: 0, to: limit)
+        guard radius < limit else { throw .radius }
+        let reach = Scalar(radius &+ 1)
+        let taps = Scalar(2 &* radius &+ 1)
+        let inner = Scalar(radius) * reach * taps / 3
+        let end = (share * taps - inner) / ((reach * reach - share) * Scalar(2))
+        return try Self(count: count, radius: Cardinal(radius.magnitude), end: Swift.min(Swift.max(end, 0), 1))
     }
 
     @inlinable
-    public var reach: Cardinal { Cardinal(UInt(passes * (width + 1))) }
+    public var reach: Cardinal { Cardinal(spread.magnitude) }
 
     @inlinable
-    internal var passes: Int { Int(bitPattern: count) }
+    internal var spread: Int { passes &* (width &+ 1) }
 
     @inlinable
-    internal var width: Int { Int(bitPattern: radius) }
+    internal var total: Scalar { Scalar(2 &* width &+ 1) + end + end }
 
     @inlinable
     public var variance: Scalar {
-        let reach = Scalar(width + 1)
-        let inner = Scalar(width) * reach * Scalar(2 * width + 1) / 3
-        return Scalar(passes) * (inner + 2 * end * reach * reach) / (Scalar(2 * width + 1) + 2 * end)
+        let reach = Scalar(width &+ 1)
+        let inner = Scalar(width) * reach * Scalar(2 &* width &+ 1) / 3
+        return Scalar(passes) * (inner + (end + end) * reach * reach) / total
     }
 
     @inlinable
     public var kernel: Raster.Kernel<Scalar> {
-        let span = 2 * width + 3
-        let total = Scalar(2 * width + 1) + 2 * end
+        let last = 2 &* width &+ 2
         let inner = 1 / total
         let outer = end / total
-        var weights = [Scalar](repeating: 0, count: 1 + passes * (span - 1))
+        var weights = [Scalar](repeating: 0, count: Swift.max(2 &* spread &+ 1, 1))
         weights[0] = 1
-        var length = 1
-        var pass = 0
-        while pass < passes {
-            let next = length + span - 1
-            var k = next - 1
-            while k >= 0 {
+        for pass in 0..<passes {
+            let length = pass &* last
+            for place in stride(from: length &+ last, through: 0, by: -1) {
                 var sum: Scalar = 0
-                var j = Swift.min(k, span - 1)
-                while j >= 0, k - j < length {
-                    sum += weights[k - j] * (j == 0 || j == span - 1 ? outer : inner)
-                    j -= 1
+                for tap in stride(from: Swift.min(place, last), through: Swift.max(place &- length, 0), by: -1) {
+                    sum += weights[place &- tap] * (tap == 0 || tap == last ? outer : inner)
                 }
-                weights[k] = sum
-                k -= 1
+                weights[place] = sum
             }
-            length = next
-            pass += 1
         }
         return Raster.Kernel(normalized: weights)
-    }
-
-    @inlinable
-    internal init(passes: Cardinal, radius: Cardinal, end: Scalar) {
-        self.count = passes
-        self.radius = radius
-        self.end = end
     }
 }
 
@@ -100,78 +107,53 @@ extension Raster where Pixel: SIMD, Pixel.Scalar: BinaryFloatingPoint {
     }
 
     @inlinable
+    @inline(__always)
+    internal static func read(_ line: UnsafeMutableBufferPointer<Pixel>, _ position: Int) -> Pixel { unsafe line[position] }
+
+    @inlinable
+    @inline(__always)
+    internal static func write(_ pixel: Pixel, _ line: UnsafeMutableBufferPointer<Pixel>, _ position: Int) { unsafe line[position] = pixel }
+
+    @inlinable
     internal func smoothed(_ cascade: Cascade<Pixel.Scalar>, down: Bool, edge: Edge) -> Self {
         guard cascade.passes > 0 else { return self }
-        let reach = Int(bitPattern: cascade.reach)
-        let radius = cascade.width
+        let reach = cascade.spread
+        let span = 2 &* cascade.width &+ 2
         let end = cascade.end
-        let scale = Pixel.Scalar(1) / (Pixel.Scalar(2 * radius + 1) + 2 * end)
+        let scale = 1 / cascade.total
         let lines = down ? columns : rows
         let length = down ? rows : columns
-        let along = down ? columns : 1
-        let apart = down ? 1 : columns
-        let passes = cascade.passes
-        var first = [Pixel](repeating: .zero, count: length + 2 * reach)
+        var first = [Pixel](repeating: .zero, count: Swift.max(length &+ 2 &* reach, 0))
         var second = first
-        let result = unsafe [Pixel](unsafeUninitializedCapacity: storage.count) { output, initialized in
-            storage.withUnsafeBufferPointer { pixels in
-                first.withUnsafeMutableBufferPointer { first in
-                    second.withUnsafeMutableBufferPointer { second in
-                        var line = unsafe first
-                        var next = unsafe second
-                        var index = 0
-                        while index < lines {
-                            let start = index &* apart
-                            var position = 0
-                            while position < reach {
-                                let at = position - reach
-                                unsafe line[position] = down ? self[column: index, row: at, edge: edge] : self[column: at, row: index, edge: edge]
-                                position += 1
-                            }
-                            while position < reach + length {
-                                unsafe line[position] = unsafe pixels[start &+ (position &- reach) &* along]
-                                position += 1
-                            }
-                            while position < line.count {
-                                let at = position - reach
-                                unsafe line[position] = down ? self[column: index, row: at, edge: edge] : self[column: at, row: index, edge: edge]
-                                position += 1
-                            }
-                            var count = line.count
-                            var pass = 0
-                            while pass < passes {
-                                let kept = count - 2 * (radius + 1)
-                                var sum = Pixel.zero
-                                var tap = 1
-                                while tap <= 2 * radius + 1 {
-                                    sum += unsafe line[tap]
-                                    tap += 1
-                                }
-                                var at = 0
-                                while at < kept {
-                                    let centre = at + radius + 1
-                                    unsafe next[at] = unsafe (sum + end * (line[centre - radius - 1] + line[centre + radius + 1])) * scale
-                                    if at + 1 < kept {
-                                        sum += unsafe line[centre + radius + 1] - line[centre - radius]
-                                    }
-                                    at += 1
-                                }
-                                unsafe swap(&line, &next)
-                                count = kept
-                                pass += 1
-                            }
-                            position = 0
-                            while position < length {
-                                unsafe (output.baseAddress.unsafelyUnwrapped + (start &+ position &* along)).initialize(to: line[position])
-                                position += 1
-                            }
-                            index += 1
+        var result = self
+        first.withUnsafeMutableBufferPointer { first in
+            second.withUnsafeMutableBufferPointer { second in
+                var line = unsafe first
+                var next = unsafe second
+                for index in stride(from: 0, to: lines, by: 1) {
+                    for position in line.indices {
+                        let at = position &- reach
+                        unsafe Self.write(down ? self[column: index, row: at, edge: edge] : self[column: at, row: index, edge: edge], line, position)
+                    }
+                    var count = line.count
+                    for _ in 0..<cascade.passes {
+                        count &-= span
+                        var sum = Pixel.zero
+                        for tap in stride(from: 1, to: span, by: 1) { sum += unsafe Self.read(line, tap) }
+                        for at in stride(from: 0, to: count, by: 1) {
+                            let (leaving, entering) = unsafe (Self.read(line, at), Self.read(line, at &+ span))
+                            unsafe Self.write((sum + end * (leaving + entering)) * scale, next, at)
+                            sum += entering - (unsafe Self.read(line, at &+ 1))
                         }
+                        unsafe swap(&line, &next)
+                    }
+                    for position in stride(from: 0, to: length, by: 1) {
+                        let pixel = unsafe Self.read(line, position)
+                        if down { result[column: index, row: position] = pixel } else { result[column: position, row: index] = pixel }
                     }
                 }
             }
-            initialized = storage.count
         }
-        return Self(width: width, height: height, valid: result)
+        return result
     }
 }

@@ -90,7 +90,7 @@
             let one = try Raster<Pixel.BGRA>(width: 1, height: 1, bytes: [0, 0, 0, 255])
             let two = try Raster<Pixel.BGRA>(width: 2, height: 1, bytes: [0, 0, 0, 255, 0, 0, 0, 255])
             #expect(one.psnr(against: two) == nil)
-            #expect(one.psnr(against: Raster<Pixel.BGRA>(width: 0, height: 0, repeating: one.pixels[0])) == nil)
+            #expect(try one.psnr(against: Raster<Pixel.BGRA>(width: 0, height: 0, repeating: one.pixels[0])) == nil)
         }
 
         @Test func `the molecule's operations apply to a raster of BGRA pixels`() throws {

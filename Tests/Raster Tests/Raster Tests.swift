@@ -35,7 +35,7 @@ extension `Raster Tests` {
             let column = Int(bitPattern: x)
             let row = Int(bitPattern: y)
             return Double(10 * row + column)
-        }
+        } ?? .empty
     }
 
     fileprivate static func varied(_ width: Cardinal, _ height: Cardinal) -> Raster<Double> {
@@ -43,7 +43,7 @@ extension `Raster Tests` {
             let column = Int(bitPattern: x)
             let row = Int(bitPattern: y)
             return Double((column * 7 + row * 13 + column * row * 5) % 17)
-        }
+        } ?? .empty
     }
 
     fileprivate static func close(_ first: Raster<Double>, _ second: Raster<Double>, within tolerance: Double = 1e-12) -> Bool {
@@ -53,6 +53,10 @@ extension `Raster Tests` {
     fileprivate static func mean(_ raster: Raster<Double>) -> Double {
         raster.reduce(0, +) / Double(raster.pixels.count)
     }
+}
+
+extension Raster where Pixel: BinaryFloatingPoint {
+    fileprivate func level(_ x: Ordinal, _ y: Ordinal) -> Pixel { self[x: x, y: y] ?? .nan }
 }
 
 extension `Raster Tests` {
@@ -65,7 +69,7 @@ extension `Raster Tests` {
             #expect(raster[x: 0, y: 0] == "a")
             #expect(raster[x: 2, y: 0] == "c")
             #expect(raster[x: 0, y: 1] == "d")
-            #expect(Array(raster.row(1)) == ["d", "e", "f"])
+            #expect(raster.row(1).map(Array.init) == ["d", "e", "f"])
             #expect(throws: Raster<String>.Error.count) { try Raster(width: 3, height: 2, pixels: ["a"]) }
             #expect(throws: Raster<String>.Error.count) {
                 try Raster(width: 4_294_967_296, height: 4_294_967_296, pixels: [String]())
@@ -73,15 +77,16 @@ extension `Raster Tests` {
         }
 
         @Test
-        func `A raster is built from one pixel or from a function of position, in row order`() {
-            #expect(Raster(width: 2, height: 2, repeating: 7).pixels == [7, 7, 7, 7])
+        func `A raster is built from one pixel or from a function of position, in row order`() throws {
+            #expect(try Raster(width: 2, height: 2, repeating: 7).pixels == [7, 7, 7, 7])
             var visited: [String] = []
-            let raster = Raster(width: 2, height: 2) { x, y in
-                visited.append("\(x),\(y)")
-                let column = Int(bitPattern: x)
-                let row = Int(bitPattern: y)
-                return column + 10 * row
-            }
+            let raster =
+                Raster(width: 2, height: 2) { x, y in
+                    visited.append("\(x),\(y)")
+                    let column = Int(bitPattern: x)
+                    let row = Int(bitPattern: y)
+                    return column + 10 * row
+                } ?? .empty
             #expect(raster.pixels == [0, 1, 10, 11])
             #expect(visited == ["0,0", "1,0", "0,1", "1,1"])
         }
@@ -90,21 +95,21 @@ extension `Raster Tests` {
         func `A raster with no columns or no rows is valid and empty`() throws {
             let flat = try Raster(width: 5, height: 0, pixels: [Int]())
             #expect(flat.isEmpty && flat.width == 5 && flat.height == 0)
-            #expect(Raster(width: 0, height: 3, repeating: 1).isEmpty)
-            #expect(flat != Raster(width: 0, height: 5, repeating: 0))
+            #expect(try Raster(width: 0, height: 3, repeating: 1).isEmpty)
+            #expect(try flat != Raster(width: 0, height: 5, repeating: 0))
             #expect(flat.map { $0 + 1 } == flat)
         }
 
         @Test
-        func `A pixel is replaced in place and equality compares size and pixels`() {
+        func `A pixel is replaced in place and equality compares size and pixels`() throws {
             var raster = `Raster Tests`.grid(3, 2)
             let before = raster
-            raster[x: 1, y: 1] = 99
+            try raster.replace(x: 1, y: 1, with: 99)
             #expect(raster.pixels == [0, 1, 2, 10, 99, 12])
             #expect(raster != before)
-            raster[x: 1, y: 1] = 11
+            try raster.replace(x: 1, y: 1, with: 11)
             #expect(raster == before)
-            #expect(Raster(width: 2, height: 3, repeating: 0) != Raster(width: 3, height: 2, repeating: 0))
+            #expect(try Raster(width: 2, height: 3, repeating: 0) != Raster(width: 3, height: 2, repeating: 0))
         }
 
         @Test
@@ -128,7 +133,7 @@ extension `Raster Tests` {
         @Test
         func `Replacing a region puts another raster there and changes nothing else`() throws {
             let raster = `Raster Tests`.grid(4, 3)
-            let patch = Raster(width: 2, height: 2, repeating: -1.0)
+            let patch = try Raster(width: 2, height: 2, repeating: -1.0)
             let replaced = try raster.replacing(x: 2, y: 1, with: patch)
             #expect(replaced.pixels == [0, 1, 2, 3, 10, 11, -1, -1, 20, 21, -1, -1])
             #expect(try replaced.cropped(to: Raster.Region(x: 2, y: 1, width: 2, height: 2)) == patch)
@@ -154,7 +159,7 @@ extension `Raster Tests`.`Rasters are laid out in a grid as one raster` {
 
     @Test
     func `Tiles of one size stand row by row, the gap between them and nowhere else`() throws {
-        let tiles = (1...5).map { Raster(width: 2, height: 1, repeating: Double($0)) }
+        let tiles = try (1...5).map { try Raster(width: 2, height: 1, repeating: Double($0)) }
         let sheet = try Raster(tiling: tiles, columns: 3, gap: 1, fill: 0)
         #expect(sheet.width == 8 && sheet.height == 3)
         #expect(
@@ -183,8 +188,8 @@ extension `Raster Tests`.`Rasters are laid out in a grid as one raster` {
     @Test
     func `A column is as wide as its widest tile and a row as tall as its tallest, each tile in its cell's first corner`() throws {
         let tiles = [
-            Raster(width: 1, height: 2, repeating: 1.0), Raster(width: 2, height: 1, repeating: 2.0),
-            Raster(width: 3, height: 1, repeating: 3.0), Raster(width: 0, height: 0, repeating: 4.0),
+            try Raster(width: 1, height: 2, repeating: 1.0), try Raster(width: 2, height: 1, repeating: 2.0),
+            try Raster(width: 3, height: 1, repeating: 3.0), try Raster(width: 0, height: 0, repeating: 4.0),
         ]
         let sheet = try Raster(tiling: tiles, columns: 2, fill: 0)
         #expect(sheet.width == 5 && sheet.height == 3)
@@ -205,7 +210,7 @@ extension `Raster Tests`.`Rasters are laid out in a grid as one raster` {
         #expect(pair.width == 7 && pair.height == 2)
         let column = try Raster(tiling: [tile, tile], columns: 1, gap: 1, fill: -1)
         #expect(column.width == 3 && column.height == 5)
-        #expect(Array(column.row(2)) == [-1, -1, -1])
+        #expect(column.row(2).map(Array.init) == [-1, -1, -1])
     }
 
     @Test
@@ -224,9 +229,10 @@ extension `Raster Tests` {
     struct Traversal {
         @Test
         func `Mapping visits every pixel in row order, keeps the size and may change the pixel type`() {
-            let encoded = Raster(width: 2, height: 2) { x, y in
-                Encoded(level: UInt8(100 * y.rawValue + 50 * x.rawValue))
-            }
+            let encoded =
+                Raster(width: 2, height: 2) { x, y in
+                    Encoded(level: UInt8(100 * y.rawValue + 50 * x.rawValue))
+                } ?? .empty
             let light = encoded.map { Light(amount: Double($0.level) / 255, coverage: 1) }
             #expect(light.width == 2 && light.height == 2)
             let amounts: [Double] = [0, 50, 100, 150].map { $0 / 255 }
@@ -247,25 +253,25 @@ extension `Raster Tests` {
         }
 
         @Test
-        func `Zipping combines two rasters pixel by pixel and answers nil when their sizes differ`() {
+        func `Zipping combines two rasters pixel by pixel and answers nil when their sizes differ`() throws {
             let first = `Raster Tests`.grid(3, 2)
-            let second = Raster(width: 3, height: 2, repeating: "x")
+            let second = try Raster(width: 3, height: 2, repeating: "x")
             let zipped = first.zip(second) { "\(Int($0))\($1)" }
             #expect(zipped?.pixels == ["0x", "1x", "2x", "10x", "11x", "12x"])
-            #expect(first.zip(Raster(width: 2, height: 3, repeating: 0.0), +) == nil)
-            #expect(first.zip(Raster(width: 3, height: 1, repeating: 0.0), +) == nil)
-            #expect(first.zip(first, -) == Raster(width: 3, height: 2, repeating: 0))
+            #expect(try first.zip(Raster(width: 2, height: 3, repeating: 0.0), +) == nil)
+            #expect(try first.zip(Raster(width: 3, height: 1, repeating: 0.0), +) == nil)
+            #expect(try first.zip(first, -) == Raster(width: 3, height: 2, repeating: 0))
             func refuse(_ first: Double, _ second: Double) throws(Failure) -> Double { throw Failure() }
             #expect(throws: Failure()) { try first.zip(first, refuse) }
         }
 
         @Test
-        func `Reducing folds the pixels in row order`() {
+        func `Reducing folds the pixels in row order`() throws {
             let raster = `Raster Tests`.grid(2, 2)
             #expect(raster.reduce("") { $0 + "\(Int($1))," } == "0,1,10,11,")
             #expect(raster.reduce(into: [Double]()) { $0.append($1) } == raster.pixels)
             #expect(raster.reduce(0, +) == 22)
-            #expect(Raster<Double>(width: 0, height: 0, repeating: 1).reduce(5, +) == 5)
+            #expect(try Raster<Double>(width: 0, height: 0, repeating: 1).reduce(5, +) == 5)
             func refuse(_ sum: Double, _ pixel: Double) throws(Failure) -> Double { throw Failure() }
             #expect(throws: Failure()) { try raster.reduce(0, refuse) }
         }
@@ -295,7 +301,7 @@ extension `Raster Tests` {
         @Test
         func `Nearest sampling gives the pixel whose square holds the point, the lower edges included`() {
             let raster = `Raster Tests`.grid(3, 2)
-            func nearest(_ x: Double, _ y: Double) -> Double {
+            func nearest(_ x: Double, _ y: Double) -> Double? {
                 raster.sample(at: Point(x: x, y: y), .nearest, edge: .constant(-1), mixing: `Raster Tests`.mix)
             }
             #expect(nearest(0, 0) == 0)
@@ -311,9 +317,9 @@ extension `Raster Tests` {
         func `Bilinear sampling is linear between neighbouring centres and the mean where four pixels meet`() {
             let raster = `Raster Tests`.varied(4, 4)
             func bilinear(_ x: Double, _ y: Double) -> Double {
-                raster.sample(at: Point(x: x, y: y), .bilinear, edge: .extend, mixing: `Raster Tests`.mix)
+                raster.sample(at: Point(x: x, y: y), .bilinear, edge: .extend, mixing: `Raster Tests`.mix) ?? .nan
             }
-            let (a, b, c, d) = (raster[x: 1, y: 1], raster[x: 2, y: 1], raster[x: 1, y: 2], raster[x: 2, y: 2])
+            let (a, b, c, d) = (raster.pixels[5], raster.pixels[6], raster.pixels[9], raster.pixels[10])
             #expect(bilinear(2, 1.5) == (a + b) / 2)
             #expect(bilinear(1.75, 1.5) == a + (b - a) / 4)
             #expect(bilinear(1.5, 2) == (a + c) / 2)
@@ -328,7 +334,7 @@ extension `Raster Tests` {
             let raster = try Raster(width: 3, height: 1, pixels: ["a", "b", "c"])
             func outside(_ edge: Raster<String>.Edge) -> String {
                 (-6..<9).map { column in
-                    raster.sample(at: Point(x: Double(column) + 0.5, y: 0.5), .nearest, edge: edge) { first, _, _ in first }
+                    raster.sample(at: Point(x: Double(column) + 0.5, y: 0.5), .nearest, edge: edge) { first, _, _ in first } ?? "?"
                 }
                 .joined()
             }
@@ -341,7 +347,7 @@ extension `Raster Tests` {
         @Test
         func `An edge applies to rows as it does to columns, and to bilinear neighbours`() {
             let raster = `Raster Tests`.grid(2, 2)
-            func bilinear(_ x: Double, _ y: Double, _ edge: Raster<Double>.Edge) -> Double {
+            func bilinear(_ x: Double, _ y: Double, _ edge: Raster<Double>.Edge) -> Double? {
                 raster.sample(at: Point(x: x, y: y), .bilinear, edge: edge, mixing: `Raster Tests`.mix)
             }
             #expect(bilinear(0, 0, .extend) == 0)
@@ -354,8 +360,8 @@ extension `Raster Tests` {
         }
 
         @Test
-        func `Only a constant edge can answer for an empty raster`() {
-            let empty = Raster(width: 0, height: 4, repeating: 0.0)
+        func `Only a constant edge can answer for an empty raster`() throws {
+            let empty = try Raster(width: 0, height: 4, repeating: 0.0)
             let sample = empty.sample(at: Point(x: 1.25, y: 1.5), .bilinear, edge: .constant(3), mixing: `Raster Tests`.mix)
             #expect(sample == 3)
         }
@@ -366,37 +372,37 @@ extension `Raster Tests` {
     @Suite
     struct Warping {
         @Test
-        func `Warping by the identity returns the raster under both samplings`() {
+        func `Warping by the identity returns the raster under both samplings`() throws {
             let raster = `Raster Tests`.varied(5, 4)
             let identity = Matrix<2, 3, Double>(rows: [[1, 0, 0], [0, 1, 0]])
             for sampling in [Raster<Double>.Sampling.nearest, .bilinear] {
-                let warped = raster.warped(width: 5, height: 4, sampling, edge: .extend, mixing: `Raster Tests`.mix) { $0 }
+                let warped = try #require(raster.warped(width: 5, height: 4, sampling, edge: .extend, mixing: `Raster Tests`.mix) { $0 })
                 #expect(warped == raster)
-                let mapped = raster.warped(by: identity, width: 5, height: 4, sampling, edge: .extend, mixing: `Raster Tests`.mix)
+                let mapped = try #require(raster.warped(by: identity, width: 5, height: 4, sampling, edge: .extend, mixing: `Raster Tests`.mix))
                 #expect(mapped == raster)
             }
         }
 
         @Test
-        func `The map gives the source point each destination pixel shows`() {
+        func `The map gives the source point each destination pixel shows`() throws {
             let raster = `Raster Tests`.grid(3, 2)
             let shifted = Matrix<2, 3, Double>(rows: [[1, 0, -1], [0, 1, 0]])
-            let moved = raster.warped(by: shifted, width: 3, height: 2, .bilinear, edge: .constant(-1), mixing: `Raster Tests`.mix)
+            let moved = try #require(raster.warped(by: shifted, width: 3, height: 2, .bilinear, edge: .constant(-1), mixing: `Raster Tests`.mix))
             #expect(moved.pixels == [-1, 0, 1, -1, 10, 11])
             let halved = Matrix<2, 3, Double>(rows: [[0.5, 0, 0], [0, 0.5, 0]])
-            let doubled = raster.warped(by: halved, width: 6, height: 4, .nearest, edge: .extend, mixing: `Raster Tests`.mix)
+            let doubled = try #require(raster.warped(by: halved, width: 6, height: 4, .nearest, edge: .extend, mixing: `Raster Tests`.mix))
             #expect(doubled.pixels == [0, 0, 1, 1, 2, 2, 0, 0, 1, 1, 2, 2, 10, 10, 11, 11, 12, 12, 10, 10, 11, 11, 12, 12])
         }
 
         @Test
-        func `A quarter turn about the centre permutes the pixels of a square exactly`() {
+        func `A quarter turn about the centre permutes the pixels of a square exactly`() throws {
             let raster = `Raster Tests`.grid(3, 3)
             let turn = Matrix<2, 3, Double>(rows: [[0, 1, 0], [-1, 0, 3]])
-            let turned = raster.warped(by: turn, width: 3, height: 3, .bilinear, edge: .extend, mixing: `Raster Tests`.mix)
+            let turned = try #require(raster.warped(by: turn, width: 3, height: 3, .bilinear, edge: .extend, mixing: `Raster Tests`.mix))
             #expect(turned.pixels == [20, 10, 0, 21, 11, 1, 22, 12, 2])
             var back = turned
             for _ in 0..<3 {
-                back = back.warped(by: turn, width: 3, height: 3, .bilinear, edge: .extend, mixing: `Raster Tests`.mix)
+                back = try #require(back.warped(by: turn, width: 3, height: 3, .bilinear, edge: .extend, mixing: `Raster Tests`.mix))
             }
             #expect(back == raster)
         }
@@ -405,12 +411,14 @@ extension `Raster Tests` {
         func `Warping to a window is cropping, and any function of the plane is a warp`() throws {
             let raster = `Raster Tests`.varied(6, 5)
             let window = Matrix<2, 3, Double>(rows: [[1, 0, 2], [0, 1, 1]])
-            let warped = raster.warped(by: window, width: 3, height: 2, .bilinear, edge: .extend, mixing: `Raster Tests`.mix)
+            let warped = try #require(raster.warped(by: window, width: 3, height: 2, .bilinear, edge: .extend, mixing: `Raster Tests`.mix))
             #expect(try warped == raster.cropped(to: Raster.Region(x: 2, y: 1, width: 3, height: 2)))
-            let flipped = raster.warped(width: 6, height: 5, .nearest, edge: .extend, mixing: `Raster Tests`.mix) { point in
-                Point(x: 6 - point.x, y: point.y)
-            }
-            #expect(Array(flipped.row(2)) == raster.row(2).reversed())
+            let flipped = try #require(
+                raster.warped(width: 6, height: 5, .nearest, edge: .extend, mixing: `Raster Tests`.mix) { point in
+                    Point(x: 6 - point.x, y: point.y)
+                }
+            )
+            #expect(flipped.row(2)?.elementsEqual(raster.row(2)?.reversed() ?? []) == true)
             func refuse(_ point: Point<2, Double>) throws(Failure) -> Point<2, Double> { throw Failure() }
             func plain(_ from: Double, _ to: Double, _ parameter: Double) throws(Failure) -> Double { from }
             #expect(throws: Failure()) {
@@ -434,31 +442,31 @@ extension `Raster Tests` {
         }
 
         @Test
-        func `A constant raster stays exactly constant at any size under every filter`() {
-            let raster = Raster(width: 7, height: 5, repeating: 0.1)
+        func `A constant raster stays exactly constant at any size under every filter`() throws {
+            let raster = try Raster(width: 7, height: 5, repeating: 0.1)
             for filter in Self.filters {
                 for (width, height) in [(3, 2), (13, 11), (1, 1), (7, 20)] as [(Cardinal, Cardinal)] {
-                    let resampled = raster.resampled(width: width, height: height, filter, mixing: `Raster Tests`.mix)
-                    #expect(resampled == Raster(width: width, height: height, repeating: 0.1))
+                    let resampled = try #require(raster.resampled(width: width, height: height, filter, mixing: `Raster Tests`.mix))
+                    #expect(try resampled == Raster(width: width, height: height, repeating: 0.1))
                 }
             }
         }
 
         @Test
-        func `Shrinking with the box filter by a whole factor gives each block's mean`() {
+        func `Shrinking with the box filter by a whole factor gives each block's mean`() throws {
             let raster = `Raster Tests`.varied(6, 4)
-            let shrunk = raster.resampled(width: 3, height: 2, .box, mixing: `Raster Tests`.mix)
-            let means = Raster(width: 3, height: 2) { x, y in
-                let left = Ordinal(2 * x.rawValue)
-                let top = Ordinal(2 * y.rawValue)
-                let right = Ordinal(2 * x.rawValue + 1)
-                let bottom = Ordinal(2 * y.rawValue + 1)
-                let upper: Double = raster[x: left, y: top] + raster[x: right, y: top]
-                let lower: Double = raster[x: left, y: bottom] + raster[x: right, y: bottom]
-                return (upper + lower) / 4
-            }
+            let shrunk = try #require(raster.resampled(width: 3, height: 2, .box, mixing: `Raster Tests`.mix))
+            let means = try #require(
+                Raster(width: 3, height: 2) { x, y in
+                    let left = Ordinal(2 * x.rawValue)
+                    let top = Ordinal(2 * y.rawValue)
+                    let right = Ordinal(2 * x.rawValue + 1)
+                    let bottom = Ordinal(2 * y.rawValue + 1)
+                    return [(left, top), (right, top), (left, bottom), (right, bottom)].compactMap { raster[x: $0, y: $1] }.reduce(0, +) / 4
+                }
+            )
             #expect(`Raster Tests`.close(shrunk, means))
-            let one = raster.resampled(width: 1, height: 1, .box, mixing: `Raster Tests`.mix)
+            let one = try #require(raster.resampled(width: 1, height: 1, .box, mixing: `Raster Tests`.mix))
             #expect(abs(one.pixels[0] - `Raster Tests`.mean(raster)) < 1e-12)
         }
 
@@ -466,52 +474,54 @@ extension `Raster Tests` {
         func `Enlarging by a whole factor repeats pixels under the nearest and box filters`() {
             let raster = `Raster Tests`.grid(2, 2)
             let repeated: [Double] = [0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1, 10, 10, 10, 11, 11, 11, 10, 10, 10, 11, 11, 11]
-            #expect(raster.resampled(width: 6, height: 4, .nearest, mixing: `Raster Tests`.mix).pixels == repeated)
-            #expect(raster.resampled(width: 6, height: 4, .box, mixing: `Raster Tests`.mix).pixels == repeated)
+            #expect(raster.resampled(width: 6, height: 4, .nearest, mixing: `Raster Tests`.mix)?.pixels == repeated)
+            #expect(raster.resampled(width: 6, height: 4, .box, mixing: `Raster Tests`.mix)?.pixels == repeated)
         }
 
         @Test
-        func `Enlarging with the triangle filter is bilinear sampling at each new centre, the border extended`() {
+        func `Enlarging with the triangle filter is bilinear sampling at each new centre, the border extended`() throws {
             let raster = `Raster Tests`.varied(4, 3)
-            let enlarged = raster.resampled(width: 10, height: 9, .triangle, mixing: `Raster Tests`.mix)
-            let sampled = Raster(width: 10, height: 9) { x, y in
-                let point = Point(x: (Double(x.rawValue) + 0.5) * 4 / 10, y: (Double(y.rawValue) + 0.5) * 3 / 9)
-                return raster.sample(at: point, .bilinear, edge: .extend, mixing: `Raster Tests`.mix)
-            }
+            let enlarged = try #require(raster.resampled(width: 10, height: 9, .triangle, mixing: `Raster Tests`.mix))
+            let sampled = try #require(
+                Raster(width: 10, height: 9) { x, y in
+                    let point = Point(x: (Double(x.rawValue) + 0.5) * 4 / 10, y: (Double(y.rawValue) + 0.5) * 3 / 9)
+                    return raster.sample(at: point, .bilinear, edge: .extend, mixing: `Raster Tests`.mix) ?? .nan
+                }
+            )
             #expect(`Raster Tests`.close(enlarged, sampled))
         }
 
         @Test
         func `Shrinking with the triangle filter weighs neighbours by distance over a wider reach`() throws {
             let raster = try Raster(width: 4, height: 1, pixels: [0.0, 0, 8, 8])
-            let shrunk = raster.resampled(width: 2, height: 1, .triangle, mixing: `Raster Tests`.mix)
+            let shrunk = try #require(raster.resampled(width: 2, height: 1, .triangle, mixing: `Raster Tests`.mix))
             #expect(`Raster Tests`.close(shrunk, try Raster(width: 2, height: 1, pixels: [8.0 / 7, 48.0 / 7])))
         }
 
         @Test
-        func `No filter leaves the range of the pixels it averages`() {
+        func `No filter leaves the range of the pixels it averages`() throws {
             let raster = `Raster Tests`.varied(9, 7)
             for filter in Self.filters {
                 for (width, height) in [(4, 3), (20, 15), (9, 2)] as [(Cardinal, Cardinal)] {
-                    let resampled = raster.resampled(width: width, height: height, filter, mixing: `Raster Tests`.mix)
+                    let resampled = try #require(raster.resampled(width: width, height: height, filter, mixing: `Raster Tests`.mix))
                     #expect(resampled.pixels.allSatisfy { $0 >= 0 && $0 <= 16 })
                 }
             }
         }
 
         @Test
-        func `Resampling to no columns or no rows gives an empty raster`() {
+        func `Resampling to no columns or no rows gives an empty raster`() throws {
             let raster = `Raster Tests`.grid(3, 3)
-            let none = raster.resampled(width: 0, height: 4, .box, mixing: `Raster Tests`.mix)
+            let none = try #require(raster.resampled(width: 0, height: 4, .box, mixing: `Raster Tests`.mix))
             #expect(none.isEmpty && none.width == 0 && none.height == 4)
-            let empty = Raster(width: 0, height: 0, repeating: 0.0)
-            #expect(empty.resampled(width: 3, height: 0, .triangle, mixing: `Raster Tests`.mix).isEmpty)
+            let empty = try Raster(width: 0, height: 0, repeating: 0.0)
+            #expect(empty.resampled(width: 3, height: 0, .triangle, mixing: `Raster Tests`.mix)?.isEmpty == true)
         }
 
         @Test
         func `Eight-bit encoded pixels resample with their own interpolation`() throws {
             let raster = try Raster(width: 4, height: 1, pixels: [0, 100, 200, 255].map { Encoded(level: $0) })
-            let shrunk = raster.resampled(width: 2, height: 1, .box, mixing: `Raster Tests`.mix)
+            let shrunk = try #require(raster.resampled(width: 2, height: 1, .box, mixing: `Raster Tests`.mix))
             #expect(shrunk.pixels.map(\.level) == [50, 228])
         }
     }
@@ -534,8 +544,8 @@ extension `Raster Tests` {
             #expect(throws: Raster<Double>.Kernel<Double>.Error.weight) { try Raster<Double>.Kernel(weights: [Double.infinity]) }
             #expect(throws: Raster<Double>.Kernel<Double>.Error.zero) { try Raster<Double>.Kernel(weights: [0.0, 0, 0]) }
             #expect(Raster<Double>.Kernel<Double>.identity.weights == [1])
-            #expect(Raster<Double>.Kernel<Double>.box(radius: 2).weights == [0.2, 0.2, 0.2, 0.2, 0.2])
-            #expect(Raster<Double>.Kernel<Double>.box(radius: 0) == .identity)
+            #expect(try Raster<Double>.Kernel<Double>.box(radius: 2).weights == [0.2, 0.2, 0.2, 0.2, 0.2])
+            #expect(try Raster<Double>.Kernel<Double>.box(radius: 0) == .identity)
         }
 
         @Test
@@ -565,28 +575,30 @@ extension `Raster Tests` {
 
         @Test
         func `The response to a single bright pixel is the kernel, across and down`() throws {
-            var raster = Raster(width: 7, height: 7, repeating: 0.0)
-            raster[x: 3, y: 3] = 1
+            var raster = try Raster(width: 7, height: 7, repeating: 0.0)
+            try raster.replace(x: 3, y: 3, with: 1)
             let across = try Raster<Double>.Kernel(weights: [1.0, 2, 5])
             let down = try Raster<Double>.Kernel(weights: [3.0, 1, 0])
             let blurred = raster.convolved(horizontal: across, vertical: down, edge: .extend, mixing: `Raster Tests`.mix)
-            let expected = Raster(width: 7, height: 7) { x, y in
-                let x = Int(bitPattern: x)
-                let y = Int(bitPattern: y)
-                let column = 3 - x + 1
-                let row = 3 - y + 1
-                guard (0..<3).contains(column), (0..<3).contains(row) else { return 0.0 }
-                return across.weights[column] * down.weights[row]
-            }
+            let expected = try #require(
+                Raster(width: 7, height: 7) { x, y in
+                    let x = Int(bitPattern: x)
+                    let y = Int(bitPattern: y)
+                    let column = 3 - x + 1
+                    let row = 3 - y + 1
+                    guard (0..<3).contains(column), (0..<3).contains(row) else { return 0.0 }
+                    return across.weights[column] * down.weights[row]
+                }
+            )
             #expect(`Raster Tests`.close(blurred, expected, within: 1e-15))
         }
 
         @Test
         func `A constant raster stays exactly constant under every kernel and edge that shows the same constant`() throws {
-            let raster = Raster(width: 6, height: 5, repeating: 0.1)
+            let raster = try Raster(width: 6, height: 5, repeating: 0.1)
             let gaussian = try Raster<Double>.Kernel<Double>.gaussian(deviation: 1.7)
             for edge in Self.edges {
-                let blurred = raster.convolved(horizontal: gaussian, vertical: .box(radius: 4), edge: edge, mixing: `Raster Tests`.mix)
+                let blurred = try raster.convolved(horizontal: gaussian, vertical: .box(radius: 4), edge: edge, mixing: `Raster Tests`.mix)
                 #expect(blurred == raster)
             }
         }
@@ -594,17 +606,17 @@ extension `Raster Tests` {
         @Test
         func `Each edge supplies the pixels a kernel reaches for beyond the border`() throws {
             let raster = try Raster(width: 4, height: 1, pixels: [3.0, 0, 0, 9])
-            func blurred(_ edge: Raster<Double>.Edge) -> Raster<Double> {
-                raster.convolved(horizontal: .box(radius: 1), vertical: .identity, edge: edge, mixing: `Raster Tests`.mix)
+            func blurred(_ edge: Raster<Double>.Edge) throws -> Raster<Double> {
+                try raster.convolved(horizontal: .box(radius: 1), vertical: .identity, edge: edge, mixing: `Raster Tests`.mix)
             }
-            #expect(`Raster Tests`.close(blurred(.extend), try Raster(width: 4, height: 1, pixels: [2.0, 1, 3, 6])))
-            #expect(`Raster Tests`.close(blurred(.mirror), try Raster(width: 4, height: 1, pixels: [2.0, 1, 3, 6])))
-            #expect(`Raster Tests`.close(blurred(.wrap), try Raster(width: 4, height: 1, pixels: [4.0, 1, 3, 4])))
-            #expect(`Raster Tests`.close(blurred(.constant(6)), try Raster(width: 4, height: 1, pixels: [3.0, 1, 3, 5])))
+            #expect(try `Raster Tests`.close(blurred(.extend), try Raster(width: 4, height: 1, pixels: [2.0, 1, 3, 6])))
+            #expect(try `Raster Tests`.close(blurred(.mirror), try Raster(width: 4, height: 1, pixels: [2.0, 1, 3, 6])))
+            #expect(try `Raster Tests`.close(blurred(.wrap), try Raster(width: 4, height: 1, pixels: [4.0, 1, 3, 4])))
+            #expect(try `Raster Tests`.close(blurred(.constant(6)), try Raster(width: 4, height: 1, pixels: [3.0, 1, 3, 5])))
             let column = try Raster(width: 1, height: 4, pixels: [3.0, 0, 0, 9])
-            let down = column.convolved(horizontal: .identity, vertical: .box(radius: 1), edge: .wrap, mixing: `Raster Tests`.mix)
+            let down = try column.convolved(horizontal: .identity, vertical: .box(radius: 1), edge: .wrap, mixing: `Raster Tests`.mix)
             #expect(`Raster Tests`.close(down, try Raster(width: 1, height: 4, pixels: [4.0, 1, 3, 4])))
-            let wide = column.convolved(horizontal: .box(radius: 1), vertical: .identity, edge: .constant(0), mixing: `Raster Tests`.mix)
+            let wide = try column.convolved(horizontal: .box(radius: 1), vertical: .identity, edge: .constant(0), mixing: `Raster Tests`.mix)
             #expect(`Raster Tests`.close(wide, try Raster(width: 1, height: 4, pixels: [1.0, 0, 0, 3])))
         }
 
@@ -612,7 +624,7 @@ extension `Raster Tests` {
         func `With the wrapping edge a convolution keeps the mean`() throws {
             let raster = `Raster Tests`.varied(8, 6)
             let gaussian = try Raster<Double>.Kernel<Double>.gaussian(deviation: 1.2)
-            let blurred = raster.convolved(horizontal: gaussian, vertical: .box(radius: 2), edge: .wrap, mixing: `Raster Tests`.mix)
+            let blurred = try raster.convolved(horizontal: gaussian, vertical: .box(radius: 2), edge: .wrap, mixing: `Raster Tests`.mix)
             #expect(abs(`Raster Tests`.mean(blurred) - `Raster Tests`.mean(raster)) < 1e-12)
             #expect(blurred != raster)
         }
@@ -621,7 +633,7 @@ extension `Raster Tests` {
         func `Convolving across then down equals down then across, and no result leaves the range of the pixels`() throws {
             let raster = `Raster Tests`.varied(8, 6)
             let across = try Raster<Double>.Kernel<Double>.gaussian(deviation: 0.9)
-            let down = Raster<Double>.Kernel<Double>.box(radius: 1)
+            let down = try Raster<Double>.Kernel<Double>.box(radius: 1)
             for edge in Self.edges {
                 let both = raster.convolved(horizontal: across, vertical: down, edge: edge, mixing: `Raster Tests`.mix)
                 let first = raster.convolved(horizontal: across, vertical: .identity, edge: edge, mixing: `Raster Tests`.mix)
@@ -636,23 +648,23 @@ extension `Raster Tests` {
 
         @Test
         func `Pixels of several channels and eight-bit pixels blur with their own interpolation`() throws {
-            var light = Raster(width: 3, height: 1, repeating: Light(amount: 0, coverage: 0))
-            light[x: 1, y: 0] = Light(amount: 0.6, coverage: 0.9)
-            let blurred = light.convolved(horizontal: .box(radius: 1), vertical: .identity, edge: .extend, mixing: `Raster Tests`.mix)
+            var light = try Raster(width: 3, height: 1, repeating: Light(amount: 0, coverage: 0))
+            try light.replace(x: 1, y: 0, with: Light(amount: 0.6, coverage: 0.9))
+            let blurred = try light.convolved(horizontal: .box(radius: 1), vertical: .identity, edge: .extend, mixing: `Raster Tests`.mix)
             #expect(blurred.pixels.allSatisfy { abs($0.amount - 0.2) < 1e-15 && abs($0.coverage - 0.3) < 1e-15 })
             let encoded = try Raster(width: 3, height: 1, pixels: [0, 90, 255].map { Encoded(level: $0) })
-            let soft = encoded.convolved(horizontal: .box(radius: 1), vertical: .identity, edge: .extend, mixing: `Raster Tests`.mix)
+            let soft = try encoded.convolved(horizontal: .box(radius: 1), vertical: .identity, edge: .extend, mixing: `Raster Tests`.mix)
             #expect(soft.pixels.map(\.level) == [30, 115, 200])
         }
 
         @Test
-        func `A convolution stops at the first typed failure and leaves an empty raster as it is`() {
+        func `A convolution stops at the first typed failure and leaves an empty raster as it is`() throws {
             func refuse(_ from: Double, _ to: Double, _ parameter: Double) throws(Failure) -> Double { throw Failure() }
             #expect(throws: Failure()) {
                 try `Raster Tests`.grid(3, 3).convolved(horizontal: .box(radius: 1), vertical: .identity, edge: .extend, mixing: refuse)
             }
-            let empty = Raster(width: 0, height: 2, repeating: 0.0)
-            #expect(empty.convolved(horizontal: .box(radius: 1), vertical: .identity, edge: .extend, mixing: `Raster Tests`.mix) == empty)
+            let empty = try Raster(width: 0, height: 2, repeating: 0.0)
+            #expect(try empty.convolved(horizontal: .box(radius: 1), vertical: .identity, edge: .extend, mixing: `Raster Tests`.mix) == empty)
         }
     }
 }
@@ -671,8 +683,8 @@ extension `Raster Tests`.`Two rasters of one size are compared by their mean err
         let b = try Raster<Double>(width: 2, height: 2, pixels: [0, 3, 2, 7])
         #expect(a.mean(against: b, Self.squared) == 5)
         #expect(a.mean(against: a, Self.squared) == 0)
-        #expect(a.mean(against: Raster<Double>(width: 4, height: 1, repeating: 0), Self.squared) == nil)
-        let empty = Raster<Double>(width: 0, height: 0, repeating: 0)
+        #expect(try a.mean(against: Raster<Double>(width: 4, height: 1, repeating: 0), Self.squared) == nil)
+        let empty = try Raster<Double>(width: 0, height: 0, repeating: 0)
         #expect(empty.mean(against: empty, Self.squared) == nil)
     }
 
@@ -741,7 +753,7 @@ extension `Raster Tests`.`Two rasters of one size are compared by their mean err
         #expect(tiles.width == 2 && tiles.height == 1)
         #expect(tiles.pixels == [2, 5])
         #expect(a.means(against: b, tile: 0) { abs($0 - $1) } == nil)
-        #expect(a.means(against: Raster<Double>(width: 2, height: 3, repeating: 0), tile: 2) { abs($0 - $1) } == nil)
+        #expect(try a.means(against: Raster<Double>(width: 2, height: 3, repeating: 0), tile: 2) { abs($0 - $1) } == nil)
     }
 
     @Test
@@ -751,8 +763,8 @@ extension `Raster Tests`.`Two rasters of one size are compared by their mean err
         #expect(a.psnr(against: b, peak: 255, squared: Self.squared) == 20)
         #expect(a.psnr(against: b, peak: 2550, squared: Self.squared) == 40)
         #expect(a.psnr(against: a, peak: 255, squared: Self.squared) == .infinity)
-        #expect(a.psnr(against: Raster<Double>(width: 1, height: 2, repeating: 0), peak: 255, squared: Self.squared) == nil)
-        let empty = Raster<Double>(width: 0, height: 0, repeating: 0)
+        #expect(try a.psnr(against: Raster<Double>(width: 1, height: 2, repeating: 0), peak: 255, squared: Self.squared) == nil)
+        let empty = try Raster<Double>(width: 0, height: 0, repeating: 0)
         #expect(empty.psnr(against: empty, peak: 255, squared: Self.squared) == .infinity)
     }
 }
@@ -775,7 +787,7 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
     fileprivate static func hits(_ triangles: [Triangle], _ width: Cardinal, _ height: Cardinal) -> Raster<Hit?> {
         Raster<Hit?>.fragments(of: triangles, width: width, height: height, empty: nil) { triangle, weights, depth in
             Hit(triangle: triangle, weights: [weights[0], weights[1], weights[2]], depth: depth)
-        }
+        } ?? .empty
     }
 
     fileprivate static func triangle(_ a: Corner, _ b: Corner, _ c: Corner) -> Triangle {
@@ -785,13 +797,13 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
     fileprivate static func owners(_ triangles: [Triangle], _ width: Cardinal, _ height: Cardinal) -> Raster<Int> {
         Raster<Int>.fragments(of: triangles, width: width, height: height, empty: -1) { triangle, _, _ in
             Int(bitPattern: triangle)
-        }
+        } ?? .empty
     }
 
-    fileprivate static func claims(_ triangles: [Triangle], _ width: Cardinal, _ height: Cardinal) -> Raster<Int> {
-        var counts = Raster<Int>(width: width, height: height, repeating: 0)
+    fileprivate static func claims(_ triangles: [Triangle], _ width: Cardinal, _ height: Cardinal) throws -> Raster<Int> {
+        var counts = try Raster<Int>(width: width, height: height, repeating: 0)
         for triangle in triangles {
-            let alone = Raster<Int>.fragments(of: [triangle], width: width, height: height, empty: 0) { _, _, _ in 1 }
+            let alone = Raster<Int>.fragments(of: [triangle], width: width, height: height, empty: 0) { _, _, _ in 1 } ?? .empty
             counts = counts.zip(alone, +) ?? counts
         }
         return counts
@@ -816,7 +828,7 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
     }
 
     @Test
-    func `two triangles that share an edge take every centre on it exactly once, however their corners are listed`() {
+    func `two triangles that share an edge take every centre on it exactly once, however their corners are listed`() throws {
         let corners: [Corner] = [(0, 0, 0), (4, 0, 0), (4, 4, 0), (0, 4, 0)]
         for first in Self.orders {
             for second in Self.orders {
@@ -826,13 +838,13 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
                     Self.triangle(upper[first[0]], upper[first[1]], upper[first[2]]),
                     Self.triangle(lower[second[0]], lower[second[1]], lower[second[2]]),
                 ]
-                #expect(Self.claims(pair, 4, 4).pixels == [Int](repeating: 1, count: 16), "orders \(first) and \(second)")
+                #expect(try Self.claims(pair, 4, 4).pixels == [Int](repeating: 1, count: 16), "orders \(first) and \(second)")
             }
         }
     }
 
     @Test
-    func `an edge that passes a centre within rounding still gives the centre to exactly one of its two triangles`() {
+    func `an edge that passes a centre within rounding still gives the centre to exactly one of its two triangles`() throws {
         let edges: [(Corner, Corner)] = [
             ((0.3462122000578501, 0.5889611903918418, 0), (4.940028190970191, 4.665017635259735, 0)),
             ((1.3186557819456897, 4.416919132207562, 0), (5.467602313784753, -2.3154073682662206, 0)),
@@ -849,13 +861,13 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
                 [Self.triangle(one, end, start), Self.triangle(other, start, end)],
             ]
             for pair in pairs {
-                #expect(Self.claims(pair, 5, 5)[x: 2, y: 2] == 1, "edge \(index)")
+                #expect(try Self.claims(pair, 5, 5)[x: 2, y: 2] == 1, "edge \(index)")
             }
         }
     }
 
     @Test
-    func `the triangles of a mesh neither share a centre nor leave one out`() {
+    func `the triangles of a mesh neither share a centre nor leave one out`() throws {
         func corner(_ column: Int, _ row: Int) -> Corner {
             let wobble = sin(Double(column) * 12.9898 + Double(row) * 78.233) * 43758.5453
             let other = sin(Double(column) * 39.3468 + Double(row) * 11.1351) * 24634.6345
@@ -869,7 +881,7 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
                 mesh.append((column + row).isMultiple(of: 2) ? Self.triangle(quad[0], quad[2], quad[3]) : Self.triangle(quad[3], quad[2], quad[0]))
             }
         }
-        let counts = Self.claims(mesh, 20, 20)
+        let counts = try Self.claims(mesh, 20, 20)
         #expect(counts.pixels.allSatisfy { $0 <= 1 })
         var inside = 0
         for y in (3..<15) {
@@ -923,21 +935,22 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
     }
 
     @Test
-    func `a pixel no triangle takes is the empty pixel, a pixel one takes is asked for once in row order, and a failure ends it`() {
-        let none = Raster<Int>.fragments(of: [Triangle](), width: 3, height: 2, empty: 7) { _, _, _ in 0 }
+    func `a pixel no triangle takes is the empty pixel, a pixel one takes is asked for once in row order, and a failure ends it`() throws {
+        let none = Raster<Int>.fragments(of: [Triangle](), width: 3, height: 2, empty: 7) { _, _, _ in 0 } ?? .empty
         #expect(none.pixels == [7, 7, 7, 7, 7, 7])
         var asked = 0
-        let some = Raster<Int>.fragments(of: [Self.triangle((0, 0, 0), (3, 0, 0), (0, 3, 0))], width: 3, height: 3, empty: 0) { _, _, _ in
-            asked += 1
-            return asked
-        }
+        let some =
+            Raster<Int>.fragments(of: [Self.triangle((0, 0, 0), (3, 0, 0), (0, 3, 0))], width: 3, height: 3, empty: 0) { _, _, _ in
+                asked += 1
+                return asked
+            } ?? .empty
         #expect(some.pixels == [1, 2, 0, 3, 0, 0, 0, 0, 0])
         #expect(throws: `Raster Tests`.Failure.self) {
             try Raster<Int>.fragments(of: [Self.triangle((0, 0, 0), (9, 0, 0), (0, 9, 0))], width: 3, height: 2, empty: 0) { _, _, _ throws(`Raster Tests`.Failure) -> Int in
                 throw `Raster Tests`.Failure()
-            }
+            } ?? .empty
         }
-        let empty = Raster<Int>.fragments(of: [Self.triangle((0, 0, 0), (9, 0, 0), (0, 9, 0))], width: 0, height: 5, empty: 0) { _, _, _ in 1 }
+        let empty = Raster<Int>.fragments(of: [Self.triangle((0, 0, 0), (9, 0, 0), (0, 9, 0))], width: 0, height: 5, empty: 0) { _, _, _ in 1 } ?? .empty
         #expect(empty.isEmpty && empty.height == 5)
     }
 
@@ -962,9 +975,10 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
         ]
         let whole = Self.hits(list, 12, 12)
         let region = Raster<Hit?>.Region(x: 3, y: 2, width: 6, height: 7)
-        let part = Raster<Hit?>.fragments(of: list, in: region, empty: nil) { triangle, weights, depth in
-            Hit(triangle: triangle, weights: [weights[0], weights[1], weights[2]], depth: depth)
-        }
+        let part =
+            Raster<Hit?>.fragments(of: list, in: region, empty: nil) { triangle, weights, depth in
+                Hit(triangle: triangle, weights: [weights[0], weights[1], weights[2]], depth: depth)
+            } ?? .empty
         #expect(try whole.cropped(to: region) == part)
         #expect(part.pixels.contains { $0?.triangle == 0 } && part.pixels.contains { $0?.triangle == 1 })
     }
@@ -977,40 +991,43 @@ extension `Raster Tests`.`Triangles are sampled at pixel centres, nearest first`
     }
 
     extension `Raster Tests`.`Double and Float take a short way from whole numbers and back that gives what the general way gives` {
-        fileprivate static func results<Scalar: BinaryFloatingPoint>(as scalar: Scalar.Type) -> [Double] {
-            let raster = Raster<Double>(width: 7, height: 5) { x, y in
-                let column = Int(bitPattern: x)
-                let row = Int(bitPattern: y)
-                return Double(column * 3 + row * 11)
-            }
+        fileprivate static func results<Scalar: BinaryFloatingPoint>(as scalar: Scalar.Type) throws -> [Double] {
+            let raster =
+                Raster<Double>(width: 7, height: 5) { x, y in
+                    let column = Int(bitPattern: x)
+                    let row = Int(bitPattern: y)
+                    return Double(column * 3 + row * 11)
+                } ?? .empty
             func mix(_ from: Double, _ to: Double, _ parameter: Scalar) -> Double { from + (to - from) * Double(parameter) }
             var results: [Double] = []
             let quarter: Scalar = 1 / 4
             for across in (-12..<40) {
                 for down in (-10..<30) {
                     let point = Point<2, Scalar>(x: Scalar(across) * quarter, y: Scalar(down) * quarter)
-                    results.append(raster.sample(at: point, .nearest, edge: .extend, mixing: mix))
-                    results.append(raster.sample(at: point, .bilinear, edge: .constant(-1), mixing: mix))
+                    results.append(raster.sample(at: point, .nearest, edge: .extend, mixing: mix) ?? .nan)
+                    results.append(raster.sample(at: point, .bilinear, edge: .constant(-1), mixing: mix) ?? .nan)
                 }
             }
-            let warped = raster.warped(width: 9, height: 6, .bilinear, edge: .extend, mixing: mix) { (point: Point<2, Scalar>) in
-                Point(x: point.x - quarter * 5, y: point.y + quarter)
-            }
+            let warped = try #require(
+                raster.warped(width: 9, height: 6, .bilinear, edge: .extend, mixing: mix) { (point: Point<2, Scalar>) in
+                    Point(x: point.x - quarter * 5, y: point.y + quarter)
+                }
+            )
             results += warped.pixels
             let triangles: [InlineArray<3, Point<3, Scalar>>] = [
                 [Point(x: -3, y: -2, z: 1), Point(x: 9, y: 1, z: 2), Point(x: 2, y: 8, z: 4)],
                 [Point(x: quarter, y: 4, z: 3), Point(x: 6, y: quarter, z: 3), Point(x: 7, y: 5, z: 1)],
             ]
-            let hits = Raster<Double>.fragments(of: triangles, width: 7, height: 5, empty: -1) { triangle, _, _ in Double(Int(bitPattern: triangle)) }
+            let hits = Raster<Double>.fragments(of: triangles, width: 7, height: 5, empty: -1) { triangle, _, _ in Double(Int(bitPattern: triangle)) } ?? .empty
             results += hits.pixels
             return results
         }
 
         @Test
-        func `sampling, warping and triangles give the same numbers with positions in Double, Float and Float16`() {
-            let general = Self.results(as: Float16.self)
-            #expect(Self.results(as: Double.self) == general)
-            #expect(Self.results(as: Float.self) == general)
+        func `sampling, warping and triangles give the same numbers with positions in Double, Float and Float16`() throws {
+            let general = try Self.results(as: Float16.self)
+            #expect(try Self.results(as: Double.self) == general)
+            #expect(try Self.results(as: Float.self) == general)
             #expect(general.count > 4000 && Set(general).count > 100)
         }
 
@@ -1073,17 +1090,18 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
     }
 
     fileprivate static func scanned<Scalar: BinaryFloatingPoint>(_ triangle: InlineArray<3, Point<3, Scalar>>) -> [Hit<Scalar>?] {
-        Raster<Hit<Scalar>?>.fragments(of: [triangle], width: Cardinal(UInt(columns)), height: Cardinal(UInt(rows)), empty: nil) { number, weights, depth in
+        (Raster<Hit<Scalar>?>.fragments(of: [triangle], width: Cardinal(UInt(columns)), height: Cardinal(UInt(rows)), empty: nil) { number, weights, depth in
             Hit(triangle: number, weights: [weights[0], weights[1], weights[2]], depth: depth)
-        }.pixels
+        } ?? .empty).pixels
     }
 
     fileprivate static func plain<Scalar: BinaryFloatingPoint>(_ triangle: InlineArray<3, Point<3, Scalar>>) -> [Hit<Scalar>?] {
         (0..<rows * columns).map { index in
             let region = Raster<Hit<Scalar>?>.Region(x: Ordinal(UInt(index % columns)), y: Ordinal(UInt(index / columns)), width: 1, height: 1)
-            return Raster<Hit<Scalar>?>.fragments(of: [triangle], in: region, empty: nil) { number, weights, depth in
-                Hit(triangle: number, weights: [weights[0], weights[1], weights[2]], depth: depth)
-            }.pixels[0]
+            return
+                (Raster<Hit<Scalar>?>.fragments(of: [triangle], in: region, empty: nil) { number, weights, depth in
+                    Hit(triangle: number, weights: [weights[0], weights[1], weights[2]], depth: depth)
+                } ?? .empty).pixels[0]
         }
     }
 
@@ -1205,33 +1223,38 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
             Self.triangle((0..<3).map { _ in (x: seeded.number(-4, 27), y: seeded.number(-4, 21)) }, depth: seeded.number(0.1, 4) + Double(index % 3))
         }
         let region = Raster<Hit<Double>?>.Region(x: 2, y: 1, width: 19, height: 14)
-        let weighted = Raster<Hit<Double>?>.fragments(of: list, in: region, empty: nil) { number, _, depth in
-            Hit(triangle: number, weights: [], depth: depth)
-        }
-        let bare = Raster<Hit<Double>?>.fragments(of: list, in: region, empty: nil) { number, depth in
-            Hit(triangle: number, weights: [], depth: depth)
-        }
+        let weighted =
+            Raster<Hit<Double>?>.fragments(of: list, in: region, empty: nil) { number, _, depth in
+                Hit(triangle: number, weights: [], depth: depth)
+            } ?? .empty
+        let bare =
+            Raster<Hit<Double>?>.fragments(of: list, in: region, empty: nil) { number, depth in
+                Hit(triangle: number, weights: [], depth: depth)
+            } ?? .empty
         #expect(weighted == bare)
         #expect(Set(bare.pixels.compactMap { $0?.triangle }).count > 10)
 
-        let whole = Raster<Hit<Double>?>.fragments(of: list, width: 23, height: 17, empty: nil) { number, depth in
-            Hit(triangle: number, weights: [], depth: depth)
-        }
+        let whole =
+            Raster<Hit<Double>?>.fragments(of: list, width: 23, height: 17, empty: nil) { number, depth in
+                Hit(triangle: number, weights: [], depth: depth)
+            } ?? .empty
         #expect(try whole.cropped(to: region) == bare)
 
-        let apart = Raster<Int>.fragments(of: [Self.triangle([(x: 0, y: 0), (x: 2, y: 0), (x: 0, y: 2)], depth: 1) as InlineArray<3, Point<3, Double>>], width: 3, height: 2, empty: 7) { _, _ in 0 }
+        let apart =
+            Raster<Int>.fragments(of: [Self.triangle([(x: 0, y: 0), (x: 2, y: 0), (x: 0, y: 2)], depth: 1) as InlineArray<3, Point<3, Double>>], width: 3, height: 2, empty: 7) { _, _ in 0 } ?? .empty
         #expect(apart.pixels == [0, 7, 7, 7, 7, 7])
         var asked = 0
-        let counted = Raster<Int>.fragments(of: [Self.triangle([(x: 0, y: 0), (x: 3, y: 0), (x: 0, y: 3)], depth: 1) as InlineArray<3, Point<3, Double>>], width: 3, height: 3, empty: 0) { _, _ in
-            asked += 1
-            return asked
-        }
+        let counted =
+            Raster<Int>.fragments(of: [Self.triangle([(x: 0, y: 0), (x: 3, y: 0), (x: 0, y: 3)], depth: 1) as InlineArray<3, Point<3, Double>>], width: 3, height: 3, empty: 0) { _, _ in
+                asked += 1
+                return asked
+            } ?? .empty
         #expect(counted.pixels == [1, 2, 0, 3, 0, 0, 0, 0, 0])
         #expect(throws: `Raster Tests`.Failure.self) {
             try Raster<Int>.fragments(of: [Self.triangle([(x: 0, y: 0), (x: 9, y: 0), (x: 0, y: 9)], depth: 1) as InlineArray<3, Point<3, Double>>], width: 3, height: 2, empty: 0) {
                 _,
                 _ throws(`Raster Tests`.Failure) -> Int in throw `Raster Tests`.Failure()
-            }
+            } ?? .empty
         }
     }
 }
@@ -1275,7 +1298,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         _ height: Cardinal,
         tolerance: Double = 0.01
     ) throws(Geo.Path.Error) -> Raster<Double> {
-        try Raster<Double>.coverage(of: path, rule: rule, width: width, height: height, tolerance: .quantized(tolerance))
+        try Raster<Double>.coverage(of: path, rule: rule, width: width, height: height, tolerance: .quantized(tolerance)) ?? .empty
     }
 
     fileprivate static func overlap(_ low: Double, _ high: Double, _ pixel: Ordinal) -> Double {
@@ -1284,7 +1307,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
     }
 
     fileprivate static func area(of box: [Corner], _ width: Cardinal, _ height: Cardinal) -> Raster<Double> {
-        Raster(width: width, height: height) { x, y in overlap(box[0].x, box[2].x, x) * overlap(box[0].y, box[2].y, y) }
+        Raster(width: width, height: height) { x, y in overlap(box[0].x, box[2].x, x) * overlap(box[0].y, box[2].y, y) } ?? .empty
     }
 
     fileprivate static func sampled(_ width: Cardinal, _ height: Cardinal, grid: Int, _ holds: (Double, Double) -> Bool) -> Raster<Double> {
@@ -1297,7 +1320,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
                 }
             }
             return Double(inside) / Double(grid * grid)
-        }
+        } ?? .empty
     }
 
     fileprivate static func sum(_ raster: Raster<Double>) -> Double { raster.reduce(0, +) }
@@ -1337,15 +1360,15 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
             return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x)
         }
         let coverage = try Self.cover(Self.path(corners), rule, 40, 40)
-        let narrow = try Raster<Float>.coverage(of: Self.path(corners), rule: rule, width: 40, height: 40, tolerance: 0.01)
+        let narrow = try Raster<Float>.coverage(of: Self.path(corners), rule: rule, width: 40, height: 40, tolerance: 0.01) ?? .empty
         var counts = (inside: 0, outside: 0, edge: 0)
         for row in (0..<40) {
             for column in (0..<40) {
                 let squares = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map { (Double(column) + $0.0, Double(row) + $0.1) }
                 let within = (0..<4).allSatisfy { index in squares.allSatisfy { side(index, $0.0, $0.1) > 1e-9 } }
                 let beyond = (0..<4).contains { index in squares.allSatisfy { side(index, $0.0, $0.1) < -1e-9 } }
-                let value = coverage[x: Ordinal(UInt(column)), y: Ordinal(UInt(row))]
-                let single = narrow[x: Ordinal(UInt(column)), y: Ordinal(UInt(row))]
+                let value = coverage.level(Ordinal(UInt(column)), Ordinal(UInt(row)))
+                let single = narrow.level(Ordinal(UInt(column)), Ordinal(UInt(row)))
                 if within {
                     #expect(value == 1 && single == 1, "pixel (\(column), \(row))")
                     counts.inside += 1
@@ -1379,7 +1402,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         let twice = Self.ring([(4.1, 25.3), (18.2, 3.7), (18.2, 3.7), (4.1, 25.3), (18.2, 3.7)])
         let shapes = [band, hair, twice]
         let coverage = try Self.cover(Geo.Path(subpaths: shapes), rule, 26, 30)
-        let narrow = try Raster<Float>.coverage(of: Geo.Path(subpaths: shapes), rule: rule, width: 26, height: 30, tolerance: 0.01)
+        let narrow = try Raster<Float>.coverage(of: Geo.Path(subpaths: shapes), rule: rule, width: 26, height: 30, tolerance: 0.01) ?? .empty
         #expect(coverage.pixels.allSatisfy { $0 >= 0 && $0 <= 1 })
         #expect(narrow.pixels.allSatisfy { $0 >= 0 && $0 <= 1 })
         for row in (0..<27) {
@@ -1401,7 +1424,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
             let coverage = try Self.cover(Geo.Path(subpaths: [step, apart]), rule, 12, 3)
             #expect(coverage[x: 2, y: 0] == 1, "cut at \(first) and \(second)")
             #expect(coverage[x: 7, y: 0] == 0, "cut at \(first) and \(second)")
-            #expect(abs(coverage[x: 5, y: 0] - (1 - first)) < 1e-15)
+            #expect(abs(coverage.level(5, 0) - (1 - first)) < 1e-15)
         }
     }
 
@@ -1430,8 +1453,8 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         let a = Self.area(of: first, 9, 8)
         let b = Self.area(of: second, 9, 8)
         let both = Self.area(of: shared, 9, 8)
-        let union = Raster<Double>(width: 9, height: 8) { x, y in a[x: x, y: y] + b[x: x, y: y] - both[x: x, y: y] }
-        let once = Raster<Double>(width: 9, height: 8) { x, y in a[x: x, y: y] + b[x: x, y: y] - 2 * both[x: x, y: y] }
+        let union = Raster<Double>(width: 9, height: 8) { x, y in a.level(x, y) + b.level(x, y) - both.level(x, y) } ?? .empty
+        let once = Raster<Double>(width: 9, height: 8) { x, y in a.level(x, y) + b.level(x, y) - 2 * both.level(x, y) } ?? .empty
         #expect(`Raster Tests`.close(try Self.cover(Self.path(first, second), .nonzero, 9, 8), union))
         #expect(`Raster Tests`.close(try Self.cover(Self.path(first, second), .evenodd, 9, 8), once))
         #expect(`Raster Tests`.close(try Self.cover(Self.path(first, second.reversed()), .nonzero, 9, 8), once))
@@ -1472,7 +1495,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         for row in (0..<24) {
             for column in (0..<24) {
                 let away = Self.distance(Double(column) + 0.5, Double(row) + 0.5, to: run)
-                let value = coverage[x: Ordinal(UInt(column)), y: Ordinal(UInt(row))]
+                let value = coverage.level(Ordinal(UInt(column)), Ordinal(UInt(row)))
                 #expect(value >= 0 && value <= 1)
                 if away < 1.5 - 0.72 {
                     #expect(value == 1, "pixel (\(column), \(row))")
@@ -1502,7 +1525,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         let across = Self.area(of: Self.box(2.5, 1.5, 9.5, 3.5), 11, 10)
         let down = Self.area(of: Self.box(7.5, 1.5, 9.5, 8.5), 11, 10)
         let corner = Self.area(of: Self.box(7.5, 1.5, 9.5, 3.5), 11, 10)
-        let expected = Raster<Double>(width: 11, height: 10) { x, y in across[x: x, y: y] + down[x: x, y: y] - corner[x: x, y: y] }
+        let expected = Raster<Double>(width: 11, height: 10) { x, y in across.level(x, y) + down.level(x, y) - corner.level(x, y) } ?? .empty
         #expect(`Raster Tests`.close(try Self.cover(mitred, .nonzero, 11, 10), expected, within: 1e-9))
     }
 
@@ -1514,7 +1537,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         let whole = try Self.cover(Self.path(corners), rule, 12, 12)
         let added = upper.zip(lower, +) ?? upper
         #expect(`Raster Tests`.close(added, whole))
-        #expect(whole[x: 5, y: 5] == 1 && upper[x: 5, y: 5] > 0 && lower[x: 5, y: 5] > 0)
+        #expect(whole[x: 5, y: 5] == 1 && upper.level(5, 5) > 0 && lower.level(5, 5) > 0)
     }
 
     @Test(arguments: Direction.Winding.Rule.allCases)
@@ -1568,7 +1591,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
         ])
         let whole = try Self.cover(shape, rule, 16, 12)
         let region = Raster<Double>.Region(x: 3, y: 2, width: 9, height: 7)
-        let part = try Raster<Double>.coverage(of: shape, rule: rule, in: region, tolerance: 0.01)
+        let part = try Raster<Double>.coverage(of: shape, rule: rule, in: region, tolerance: 0.01) ?? .empty
         let cropped = try whole.cropped(to: region)
         #expect(part.width == 9 && part.height == 7)
         #expect(`Raster Tests`.close(part, cropped))
@@ -1578,7 +1601,7 @@ extension `Raster Tests`.`A path covers of each pixel the area that lies inside 
 
         let bounds = try #require(shape.boundingBox)
         let enclosing = Raster<Double>.Region(enclosing: bounds, width: 16, height: 12)
-        let within = try Raster<Double>.coverage(of: shape, rule: rule, in: enclosing, tolerance: 0.01)
+        let within = try Raster<Double>.coverage(of: shape, rule: rule, in: enclosing, tolerance: 0.01) ?? .empty
         #expect(abs(Self.sum(within) - Self.sum(whole)) < 1e-9)
         #expect(Int(bitPattern: enclosing.width) < 16)
     }
@@ -1682,7 +1705,7 @@ extension `Raster Tests`.`A cascade of boxes blurs in time that does not grow wi
     func `The identity cascade returns the raster, and a constant raster stays constant up to rounding`() throws {
         let raster = Self.varied(9, 4)
         #expect(raster.smoothed(horizontal: .identity, vertical: .identity, edge: .extend) == raster)
-        let constant = Raster(width: 40, height: 30, repeating: Pair(0.1, 3))
+        let constant = try Raster(width: 40, height: 30, repeating: Pair(0.1, 3))
         let cascade = try Raster<Pair>.Cascade<Double>.gaussian(deviation: 6)
         for edge in Self.edges.dropLast() {
             let smoothed = constant.smoothed(horizontal: cascade, vertical: cascade, edge: edge)
@@ -1692,7 +1715,7 @@ extension `Raster Tests`.`A cascade of boxes blurs in time that does not grow wi
 
     @Test
     func `An empty raster comes back as it is`() throws {
-        let empty = Raster(width: 0, height: 3, repeating: Pair(1, 1))
+        let empty = try Raster(width: 0, height: 3, repeating: Pair(1, 1))
         let cascade = try Raster<Pair>.Cascade<Double>.gaussian(deviation: 3)
         #expect(empty.smoothed(horizontal: cascade, vertical: cascade, edge: .wrap) == empty)
     }
@@ -1718,7 +1741,7 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
             if odd, index == 5 { return Quad(.nan, 1, -0.0, 2) }
             if odd, index == 11 { return Quad(.infinity, -3, 0.5, -0.0) }
             return Quad(Float((x * 7 + y * 13 + x * y * 5) % 17) / 3, Float(x) - Float(y) * 0.37, Float((x + 3 * y) % 5), 1 / Float(1 + x + y))
-        }
+        } ?? .empty
     }
 
     fileprivate static let sizes: [(Int, Int)] = [(0, 0), (0, 3), (3, 0), (1, 1), (1, 6), (6, 1), (2, 2), (7, 5), (9, 4)]
@@ -1727,7 +1750,7 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
 
     fileprivate static func plain(_ raster: Raster<Quad>, _ column: Int, _ row: Int, _ edge: Raster<Quad>.Edge) -> Quad {
         let (width, height) = (Int(bitPattern: raster.width), Int(bitPattern: raster.height))
-        if column >= 0, column < width, row >= 0, row < height { return raster[x: Ordinal(UInt(column)), y: Ordinal(UInt(row))] }
+        if column >= 0, column < width, row >= 0, row < height { return raster.pixels[row * width + column] }
         func position(_ position: Int, _ count: Int) -> Int {
             switch edge {
             case .extend, .constant:
@@ -1742,7 +1765,7 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
             }
         }
         if case .constant(let pixel) = edge { return pixel }
-        return raster[x: Ordinal(UInt(position(column, width))), y: Ordinal(UInt(position(row, height)))]
+        return raster.pixels[position(row, height) * width + position(column, width)]
     }
 
     fileprivate static func floor(_ value: Float) -> Int { Int(min(max(value.rounded(.down), -0x1p62), 0x1p62)) }
@@ -1779,7 +1802,7 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
                         for x in positions {
                             let point = Point<2, Float>(x: x, y: y)
                             let fast = raster.sample(at: point, sampling, edge: edge, mixing: Self.mix)
-                            #expect(Numeric.identical(fast, Self.plain(raster, at: point, sampling, edge)), "\(width)×\(height) \(edge) \(sampling) at \(x), \(y)")
+                            #expect(Numeric.identical(fast ?? Quad(repeating: .nan), Self.plain(raster, at: point, sampling, edge)), "\(width)×\(height) \(edge) \(sampling) at \(x), \(y)")
                         }
                     }
                 }
@@ -1802,7 +1825,7 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
                     result = result.map { mix($0, pixel, weight / total) } ?? pixel
                 }
                 return result ?? (down ? plain(source, x, y, edge) : plain(source, x, y, edge))
-            }
+            } ?? .empty
         }
         return pass(pass(raster, horizontal, down: false), vertical, down: true)
     }
@@ -1810,7 +1833,7 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
     @Test
     func `convolving, at every edge, with kernels wider than the raster`() throws {
         let kernels: [Raster<Quad>.Kernel<Float>] = [
-            .identity, .box(radius: 1), try .init(weights: [0.05, 0.24, 0.42, 0.24, 0.05]), try .init(weights: [0, 1, 0, 2, 0]), try .init(weights: [3, 0, 0, 0, 0, 0, 1]),
+            .identity, try .box(radius: 1), try .init(weights: [0.05, 0.24, 0.42, 0.24, 0.05]), try .init(weights: [0, 1, 0, 2, 0]), try .init(weights: [3, 0, 0, 0, 0, 0, 1]),
         ]
         for (width, height) in Self.sizes where width * height > 0 {
             let raster = Self.quads(width, height, odd: true)
@@ -1850,7 +1873,7 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
         return Raster(width: raster.width, height: raster.height) { x, y in
             let (x, y) = (Int(bitPattern: x), Int(bitPattern: y))
             return down ? lines[x][y] : lines[y][x]
-        }
+        } ?? .empty
     }
 
     @Test
@@ -1934,12 +1957,14 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
         for (left, top, width, height) in regions {
             let region = Raster<Fragment?>.Region(x: Ordinal(UInt(left)), y: Ordinal(UInt(top)), width: Cardinal(UInt(width)), height: Cardinal(UInt(height)))
             let plain = Self.plain(triangles, left: left, top: top, width: width, height: height)
-            let weighted = Raster<Fragment?>.fragments(of: triangles, in: region, empty: nil) { number, weights, depth in
-                Fragment(Int(bitPattern: number), [weights[0], weights[1], weights[2], depth])
-            }
-            let bare = Raster<Fragment?>.fragments(of: triangles, in: region, empty: nil) { number, depth in
-                Fragment(Int(bitPattern: number), [depth])
-            }
+            let weighted =
+                Raster<Fragment?>.fragments(of: triangles, in: region, empty: nil) { number, weights, depth in
+                    Fragment(Int(bitPattern: number), [weights[0], weights[1], weights[2], depth])
+                } ?? .empty
+            let bare =
+                Raster<Fragment?>.fragments(of: triangles, in: region, empty: nil) { number, depth in
+                    Fragment(Int(bitPattern: number), [depth])
+                } ?? .empty
             #expect(weighted.pixels == plain.map { $0.map { Fragment($0.number, $0.weights + [$0.depth]) } }, "\(kind) \(Scalar.self) in \(left), \(top), \(width)×\(height)")
             #expect(bare.pixels == plain.map { $0.map { Fragment($0.number, [$0.depth]) } }, "\(kind) \(Scalar.self) without weights in \(left), \(top), \(width)×\(height)")
         }
@@ -2008,5 +2033,293 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
             Self.compare(stack(Float.self, rising: rising), "stack")
             Self.compare(stack(Float16.self, rising: rising), "stack")
         }
+    }
+}
+
+extension `Raster Tests` {
+    @Suite
+    struct `What a raster cannot answer is refused, and nothing stops the program` {}
+}
+
+extension `Raster Tests`.`What a raster cannot answer is refused, and nothing stops the program` {
+    fileprivate typealias Geo = Geometry<Double, Void>
+    fileprivate typealias Kernel = Raster<Double>.Kernel<Double>
+    fileprivate typealias Cascade = Raster<Double>.Cascade<Double>
+
+    fileprivate static let uncountable: [(width: Cardinal, height: Cardinal)] = [
+        (4_294_967_296, 4_294_967_296), (.max, 1), (1, .max), (.max, 0), (0, .max),
+    ]
+
+    fileprivate static let limit = Cardinal(UInt(Int.max / 8))
+
+    @Test
+    func `a size whose pixels no signed word counts is refused by everything that makes a raster, before a pixel is asked for`() throws {
+        let raster = `Raster Tests`.grid(2, 2)
+        let triangle: InlineArray<3, Point<3, Double>> = [Point(x: 0, y: 0, z: 0), Point(x: 2, y: 0, z: 0), Point(x: 0, y: 2, z: 0)]
+        let square = Geo.Path(subpaths: [])
+        var asked = 0
+        for (width, height) in Self.uncountable {
+            #expect(throws: Raster<Double>.Error.count) { try Raster(width: width, height: height, repeating: 0.0) }
+            let made = Raster<Double>(width: width, height: height) { _, _ in
+                asked += 1
+                return 0
+            }
+            #expect(made == nil)
+            let warped = raster.warped(width: width, height: height, .nearest, edge: .extend, mixing: `Raster Tests`.mix) { (point: Point<2, Double>) in
+                asked += 1
+                return point
+            }
+            #expect(warped == nil)
+            let mapped = raster.warped(by: Matrix<2, 3, Double>(rows: [[1, 0, 0], [0, 1, 0]]), width: width, height: height, .nearest, edge: .extend, mixing: `Raster Tests`.mix)
+            #expect(mapped == nil)
+            #expect(raster.resampled(width: width, height: height, .box, mixing: `Raster Tests`.mix) == nil)
+            #expect(Raster<Int>.fragments(of: [triangle], width: width, height: height, empty: 0) { _, _, _ in 1 } == nil)
+            #expect(Raster<Int>.fragments(of: [triangle], width: width, height: height, empty: 0) { _, _ in 1 } == nil)
+            #expect(try Raster<Double>.coverage(of: square, rule: .nonzero, width: width, height: height, tolerance: 0.1) == nil)
+        }
+        #expect(asked == 0)
+        let flat = try Raster(width: 9_223_372_036_854_775_807, height: 0, repeating: 0.0)
+        #expect(flat.isEmpty && flat.width == 9_223_372_036_854_775_807)
+    }
+
+    @Test
+    func `the empty raster has no columns and no rows`() {
+        #expect(Raster<Int>.empty.isEmpty && Raster<Int>.empty.width == 0 && Raster<Int>.empty.height == 0)
+    }
+
+    @Test
+    func `a position outside the raster has no pixel and no row, and none is replaced there`() throws {
+        var raster = `Raster Tests`.grid(3, 2)
+        let before = raster
+        for (x, y) in [(3, 0), (0, 2), (3, 2), (18_446_744_073_709_551_615, 0), (0, 18_446_744_073_709_551_615)] as [(Ordinal, Ordinal)] {
+            #expect(raster[x: x, y: y] == nil)
+            #expect(throws: Raster<Double>.Error.bounds) { try raster.replace(x: x, y: y, with: 9) }
+        }
+        #expect(raster == before)
+        #expect(raster.row(2) == nil && raster.row(18_446_744_073_709_551_615) == nil)
+        #expect(raster.row(1).map(Array.init) == [10, 11, 12])
+        #expect(throws: Raster<Double>.Error.bounds) { try raster.cropped(to: Raster.Region(x: 18_446_744_073_709_551_615, y: 0, width: 0, height: 0)) }
+        #expect(throws: Raster<Double>.Error.bounds) { try raster.replacing(x: 0, y: 18_446_744_073_709_551_615, with: .empty) }
+        #expect(try raster.replacing(x: 3, y: 2, with: .empty) == before)
+    }
+
+    @Test
+    func `a point that is no number or infinite shows no pixel, and a warp that asks for one is refused`() {
+        let raster = `Raster Tests`.grid(2, 2)
+        for sampling in [Raster<Double>.Sampling.nearest, .bilinear] {
+            for value in [Double.nan, .infinity, -.infinity] {
+                #expect(raster.sample(at: Point(x: value, y: 1), sampling, edge: .extend, mixing: `Raster Tests`.mix) == nil)
+                #expect(raster.sample(at: Point(x: 1, y: value), sampling, edge: .extend, mixing: `Raster Tests`.mix) == nil)
+            }
+            let warped = raster.warped(width: 2, height: 2, sampling, edge: .extend, mixing: `Raster Tests`.mix) { point in
+                Point(x: point.x > 1 && point.y > 1 ? .nan : point.x, y: point.y)
+            }
+            #expect(warped == nil)
+        }
+    }
+
+    @Test
+    func `a raster without pixels shows one only at a constant edge, and cannot be made larger`() throws {
+        for empty in [Raster<Double>.empty, try Raster(width: 0, height: 4, repeating: 0), try Raster(width: 4, height: 0, repeating: 0)] {
+            for sampling in [Raster<Double>.Sampling.nearest, .bilinear] {
+                for edge in [Raster<Double>.Edge.extend, .wrap, .mirror] {
+                    #expect(empty.sample(at: Point(x: 0.75, y: 0.5), sampling, edge: edge, mixing: `Raster Tests`.mix) == nil)
+                }
+                #expect(empty.sample(at: Point(x: 0.75, y: 0.5), sampling, edge: .constant(3), mixing: `Raster Tests`.mix) == 3)
+            }
+            #expect(empty.resampled(width: 2, height: 2, .box, mixing: `Raster Tests`.mix) == nil)
+        }
+    }
+
+    @Test
+    func `the bilinear law mixes by what is no number where the position is none, and reads at most two to the thirtieth away`() {
+        var read: [Int] = []
+        func bilinear(_ across: Double, _ down: Double) -> Double {
+            Raster<Double>.bilinear(
+                across: across,
+                down: down,
+                value: { column, row in
+                    read.append(column)
+                    read.append(row)
+                    return 1
+                },
+                mixing: `Raster Tests`.mix
+            )
+        }
+        #expect(bilinear(.nan, 0).isNaN && bilinear(0, .nan).isNaN && bilinear(.infinity, 0).isNaN && bilinear(0, -.infinity).isNaN)
+        read = []
+        #expect(bilinear(1e300, -1e300) == 1)
+        #expect(read == [1 << 30, -(1 << 30)])
+    }
+
+    @Test
+    func `tiles whose places or pixels no signed word counts are refused`() throws {
+        let tile = `Raster Tests`.grid(1, 1)
+        let most = Cardinal(UInt(Int.max))
+        for (columns, gap) in [(2, .max), (2, most), (2, Cardinal(UInt(Int.max - 1))), (1, most), (2, 4_294_967_296)] as [(Cardinal, Cardinal)] {
+            #expect(throws: Raster<Double>.Error.count) { try Raster(tiling: [tile, tile, tile, tile], columns: columns, gap: gap, fill: 0) }
+        }
+        #expect(try Raster(tiling: [tile, tile], columns: .max, fill: 0).pixels == [0, 0])
+    }
+
+    @Test
+    func `a kernel wider than a signed word counts is refused`() {
+        for radius in [.max, 9_223_372_036_854_775_807, 4_611_686_018_427_387_904] as [Cardinal] {
+            #expect(throws: Kernel.Error.radius) { try Kernel.box(radius: radius) }
+            #expect(throws: Kernel.Error.radius) { try Kernel.gaussian(deviation: 1, radius: radius) }
+        }
+        #expect(throws: Kernel.Error.radius) { try Kernel.gaussian(deviation: 1e300) }
+        #expect(throws: Raster<Double>.Kernel<Float>.Error.radius) { try Raster<Double>.Kernel<Float>.gaussian(deviation: 2e38) }
+    }
+
+    @Test
+    func `a cascade reaches at most an eighth of a signed word`() throws {
+        #expect(try Cascade(count: 1, radius: Cardinal(UInt(Int.max / 8 - 1)), end: 0).reach == Self.limit)
+        #expect(try Cascade(count: Self.limit, radius: 0, end: 0).reach == Self.limit)
+        #expect(try Cascade(count: 0, radius: Self.limit, end: 0).variance == 0)
+        for (count, radius) in [(1, Self.limit), (0, .max), (.max, 0), (4_294_967_296, 4_294_967_296), (4, Cardinal(UInt(Int.max / 4)))] as [(Cardinal, Cardinal)] {
+            #expect(throws: Kernel.Error.radius) { try Cascade(count: count, radius: radius, end: 0) }
+        }
+        #expect(throws: Kernel.Error.radius) { try Cascade(count: 0, radius: Cardinal(UInt(Int.max / 8 + 1)), end: 0) }
+        #expect(throws: Kernel.Error.radius) { try Cascade.gaussian(deviation: 1e200) }
+        #expect(throws: Kernel.Error.radius) { try Cascade.gaussian(deviation: 1e18) }
+        #expect(throws: Kernel.Error.weight) { try Cascade.gaussian(deviation: 1, count: 0) }
+        #expect(throws: Kernel.Error.weight) { try Cascade.gaussian(deviation: .infinity) }
+    }
+
+    @Test
+    func `a tile larger than the raster gives one mean over all of it`() throws {
+        let (a, b) = (`Raster Tests`.varied(5, 3), `Raster Tests`.grid(5, 3))
+        for tile in [5, 4_611_686_018_427_387_904, .max] as [Cardinal] {
+            let means = try #require(a.means(against: b, tile: tile) { abs($0 - $1) })
+            #expect(means.width == 1 && means.height == 1)
+            #expect(means.pixels.first == a.mean(against: b) { abs($0 - $1) })
+        }
+        let odd = try #require(a.means(against: b, tile: 2) { abs($0 - $1) })
+        #expect(odd.width == 3 && odd.height == 2)
+    }
+
+    @Test
+    func `a row's steps ask only for rows of the raster`() {
+        for (row, rows) in [(0, 3), (2, 3), (0, 1)] {
+            var asked: Set<Int> = []
+            let steps = Raster<Bool>.steps(row: Ordinal(UInt(row)), rows: Cardinal(UInt(rows)), reach: 5) { other in
+                asked.insert(other)
+                return true
+            }
+            #expect(asked == Set(0..<rows))
+            #expect(steps.within == 0 && steps.without == -1)
+        }
+    }
+}
+
+#if !(os(macOS) && arch(x86_64))
+    extension `Raster Tests` {
+        @Suite
+        struct `A weight type too small for the size still weighs every pixel` {}
+    }
+
+    extension `Raster Tests`.`A weight type too small for the size still weighs every pixel` {
+        fileprivate static func mix<Scalar: BinaryFloatingPoint>(_ from: Double, _ to: Double, _ parameter: Scalar) -> Double { from + (to - from) * Double(parameter) }
+
+        @Test(arguments: [Raster<Double>.Filter.nearest, .box, .triangle])
+        func `more columns than Float16 can name are resampled as with Double`(filter: Raster<Double>.Filter) throws {
+            let long = try #require(Raster<Double>(width: 70_000, height: 1) { x, _ in x < 35_000 ? 0 : 1 })
+            let small = try #require(long.resampled(width: 4, height: 1, filter) { Self.mix($0, $1, $2 as Float16) })
+            let plain = try #require(long.resampled(width: 4, height: 1, filter) { Self.mix($0, $1, $2 as Double) })
+            #expect(zip(small.pixels, plain.pixels).allSatisfy { abs($0 - $1) < 0.01 })
+            #expect(small.pixels.first == 0 && abs(plain.pixels[3] - 1) < 1e-9)
+            let short = try Raster(width: 2, height: 1, pixels: [0.0, 1])
+            let grown = short.resampled(width: 70_000, height: 1, filter) { Self.mix($0, $1, $2 as Float16) }
+            let exact = short.resampled(width: 70_000, height: 1, filter) { Self.mix($0, $1, $2 as Double) }
+            let agree = try #require(grown).zip(#require(exact)) { abs($0 - $1) < 1e-3 }
+            #expect(agree?.pixels.allSatisfy { $0 } == true)
+        }
+
+        @Test
+        func `a pixel narrower than the step between two Float16 numbers is the one it lies in`() throws {
+            let source = try Raster(width: 3, height: 1, pixels: [0.0, 1, 2])
+            let grown = try #require(source.resampled(width: 5_000, height: 1, .box) { Self.mix($0, $1, $2 as Float16) })
+            #expect(zip(grown.pixels, grown.pixels.dropFirst()).allSatisfy { $0 <= $1 })
+            #expect(grown.pixels.first == 0 && grown.pixels.last == 2)
+        }
+    }
+#endif
+
+extension `Raster Tests` {
+    @Suite
+    struct `Coverage is exact where sides cross, leave the raster or jump` {}
+}
+
+extension `Raster Tests`.`Coverage is exact where sides cross, leave the raster or jump` {
+    fileprivate typealias Geo = Geometry<Double, Void>
+
+    fileprivate static func at(_ x: Double, _ y: Double) -> Geo.Point<2> { .init([x, y]) }
+
+    fileprivate static func polygon(_ corners: [(Double, Double)]) -> Geo.Path.Subpath {
+        .init(
+            start: at(corners[0].0, corners[0].1),
+            segments: zip(corners, corners.dropFirst()).map { .line(.init(start: at($0.0.0, $0.0.1), end: at($0.1.0, $0.1.1))) },
+            isClosed: true
+        )
+    }
+
+    fileprivate static func coverage(_ subpaths: [Geo.Path.Subpath], _ rule: Direction.Winding.Rule, _ width: Cardinal, _ height: Cardinal) throws -> Raster<Double> {
+        try #require(try Raster<Double>.coverage(of: .init(subpaths: subpaths), rule: rule, width: width, height: height, tolerance: 0.01))
+    }
+
+    @Test(arguments: [[(0.1, 0.9), (0.4, 0.5), (0.8, 0.15)], [(0.1, 0.6), (0.2, 0.55), (0.3, 0.0)]] as [[(Double, Double)]])
+    func `three lines that cross one another at three heights inside one pixel are filled by area`(ends: [(Double, Double)]) throws {
+        let lines = ends.map { (top: $0.0, bottom: $0.1) }
+        let strips = lines.map { line in
+            Self.polygon([(line.top, 0), (2, 0), (2, 1), (line.bottom, 1)])
+        }
+        let covered = try Self.coverage(strips, .evenodd, 1, 1)
+        let rows = 200_000
+        var area = 0.0
+        for row in 0..<rows {
+            let y = (Double(row) + 0.5) / Double(rows)
+            let x = lines.map { $0.top + ($0.bottom - $0.top) * y }.sorted()
+            area += (x[1] - x[0]) + (1 - x[2])
+        }
+        #expect(abs(covered.pixels[0] - area / Double(rows)) < 1e-9)
+        let mirrored = try Self.coverage(strips.reversed(), .evenodd, 1, 1)
+        #expect(abs(mirrored.pixels[0] - covered.pixels[0]) < 1e-12)
+    }
+
+    @Test
+    func `sides wholly right of the raster change no pixel, also where they cross each other and touch its border`() throws {
+        let shape = Self.polygon([(0.3, 0.2), (2.6, 0.7), (1.1, 2.9)])
+        let plain = try Self.coverage([shape], .nonzero, 3, 3)
+        let beyond = Self.polygon([(3, 0.1), (3.7, 2.3), (3, 1.9), (3.9, 0.3)])
+        #expect(try Self.coverage([shape, beyond], .nonzero, 3, 3) == plain)
+        #expect(try Self.coverage([beyond], .nonzero, 3, 3).pixels.allSatisfy { $0 == 0 })
+        let open = try Self.coverage([Self.polygon([(1, 0), (5, 0), (5, 3), (1, 3)])], .nonzero, 3, 3)
+        #expect(open.pixels == [0, 1, 1, 0, 1, 1, 0, 1, 1])
+    }
+
+    @Test
+    func `a line that starts elsewhere than the last one ended is reached by a straight side`() throws {
+        let jumping = Geo.Path.Subpath(
+            start: Self.at(0, 0),
+            segments: [.line(.init(start: Self.at(0, 0), end: Self.at(2, 0))), .line(.init(start: Self.at(2, 2), end: Self.at(0, 2)))],
+            isClosed: true
+        )
+        #expect(try Self.coverage([jumping], .nonzero, 2, 2).pixels == [1, 1, 1, 1])
+    }
+
+    @Test
+    func `a region at the far end of the plane is empty of what lies at its start`() throws {
+        let shape = Self.polygon([(0, 0), (4, 0), (4, 4), (0, 4)])
+        let far = try Raster<Double>.coverage(
+            of: .init(subpaths: [shape]),
+            rule: .nonzero,
+            in: .init(x: 18_446_744_073_709_551_615, y: 18_446_744_073_709_551_615, width: 2, height: 2),
+            tolerance: 0.01
+        )
+        #expect(far?.pixels == [0, 0, 0, 0])
+        let triangle: InlineArray<3, Point<3, Double>> = [Point(x: 0, y: 0, z: 0), Point(x: 4, y: 0, z: 0), Point(x: 0, y: 4, z: 0)]
+        let fragments = Raster<Int>.fragments(of: [triangle], in: .init(x: 18_446_744_073_709_551_615, y: 18_446_744_073_709_551_615, width: 2, height: 2), empty: 7) { _, _, _ in 1 }
+        #expect(fragments?.pixels == [7, 7, 7, 7])
     }
 }

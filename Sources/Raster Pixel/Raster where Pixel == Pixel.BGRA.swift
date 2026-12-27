@@ -18,74 +18,55 @@
         }
 
         static func read(width: Cardinal, height: Cardinal, stride: Cardinal?, _ source: UnsafeRawBufferPointer) throws(Pixel::Pixel.BGRA.Error) -> Self {
-            guard let columns = Int(exactly: width), let rows = Int(exactly: height) else { throw .overflow }
-            let (row, wide) = columns.multipliedReportingOverflow(by: 4)
+            guard let extent = Extent(width, height) else { throw .overflow }
+            let (row, wide) = extent.columns.multipliedReportingOverflow(by: 4)
             guard !wide else { throw .overflow }
             guard let step = stride.map({ Int(exactly: $0) }) ?? row else { throw .overflow }
-            guard step >= row else { throw .stride(Cardinal(UInt(step)), needed: Cardinal(UInt(row))) }
-            let (needed, long) = step.multipliedReportingOverflow(by: rows)
+            guard step >= row else { throw .stride(Cardinal(step.magnitude), needed: Cardinal(row.magnitude)) }
+            let (needed, long) = step.multipliedReportingOverflow(by: extent.rows)
             guard !long else { throw .overflow }
-            guard source.count == needed else { throw .size(Cardinal(UInt(source.count)), needed: Cardinal(UInt(needed))) }
-            let pixels = try unsafe Self.pixels(columns: columns, rows: rows, step: step, source)
-            do throws(Raster<Pixel::Pixel.BGRA>.Error) {
-                return try Self(width: width, height: height, pixels: pixels)
-            } catch {
-                throw .overflow
+            guard source.count == needed else { throw .size(Cardinal(source.count.magnitude), needed: Cardinal(needed.magnitude)) }
+            if let fault = unsafe fault(extent, step: step, source) {
+                throw .premultiplied(x: Ordinal(fault.x.magnitude), y: Ordinal(fault.y.magnitude))
             }
+            return Self(extent, valid: unsafe Self.pixels(extent, step: step, source))
         }
 
-        static func pixels(columns: Int, rows: Int, step: Int, _ source: UnsafeRawBufferPointer) throws(Pixel::Pixel.BGRA.Error) -> [Pixel::Pixel.BGRA] {
-            guard columns > 0 else { return [] }
-            if let fault = unsafe fault(columns: columns, rows: rows, step: step, source) {
-                throw .premultiplied(x: Ordinal(UInt(fault.x)), y: Ordinal(UInt(fault.y)))
-            }
-            let row = columns * 4
-            return unsafe [Pixel::Pixel.BGRA](unsafeUninitializedCapacity: columns * rows) { pixels, count in
-                let target = UnsafeMutableRawBufferPointer(pixels)
-                if step == row {
-                    unsafe target.copyMemory(from: UnsafeRawBufferPointer(rebasing: source[0..<(row * rows)]))
-                } else {
-                    var y = 0
-                    while y < rows {
-                        let from = unsafe UnsafeRawBufferPointer(rebasing: source[(y * step)..<(y * step + row)])
-                        unsafe UnsafeMutableRawBufferPointer(rebasing: target[(y * row)..<((y + 1) * row)]).copyMemory(from: from)
-                        y += 1
-                    }
+        static func pixels(_ extent: Extent, step: Int, _ source: UnsafeRawBufferPointer) -> [Pixel::Pixel.BGRA] {
+            let row = extent.columns &* 4
+            let (lines, length) = step == row ? (1, source.count) : (extent.rows, row)
+            return unsafe [Pixel::Pixel.BGRA](unsafeUninitializedCapacity: extent.count) { pixels, count in
+                if let target = UnsafeMutableRawPointer(pixels.baseAddress), let source = source.baseAddress {
+                    for y in stride(from: 0, to: lines, by: 1) { unsafe (target + y &* row).copyMemory(from: source + y &* step, byteCount: length) }
                 }
-                count = columns * rows
+                count = extent.count
             }
         }
 
-        static func fault(columns: Int, rows: Int, step: Int, _ source: UnsafeRawBufferPointer) -> (x: Int, y: Int)? {
-            var y = 0
-            while y < rows {
+        static func fault(_ extent: Extent, step: Int, _ source: UnsafeRawBufferPointer) -> (x: Int, y: Int)? {
+            for y in 0..<extent.rows {
                 var wrapped: UInt32 = 0
-                var x = 0
-                while x < columns {
-                    let word = UInt32(littleEndian: unsafe source.loadUnaligned(fromByteOffset: y * step + x * 4, as: UInt32.self))
-                    let alpha = word >> 24
-                    wrapped |= (alpha &- (word & 0xFF)) | (alpha &- (word >> 8 & 0xFF)) | (alpha &- (word >> 16 & 0xFF))
-                    x += 1
+                for x in 0..<extent.columns { wrapped |= unsafe excess(source, at: y &* step &+ x &* 4) }
+                if wrapped & 0x8000_0000 != 0, let x = (0..<extent.columns).first(where: { unsafe excess(source, at: y &* step &+ $0 &* 4) & 0x8000_0000 != 0 }) {
+                    return (x, y)
                 }
-                if wrapped & 0x8000_0000 != 0 {
-                    x = 0
-                    while x < columns {
-                        let offset = y * step + x * 4
-                        let alpha = unsafe source[offset + 3]
-                        if unsafe source[offset] > alpha || source[offset + 1] > alpha || source[offset + 2] > alpha { return (x, y) }
-                        x += 1
-                    }
-                }
-                y += 1
             }
             return nil
+        }
+
+        static func excess(_ source: UnsafeRawBufferPointer, at offset: Int) -> UInt32 {
+            let word = UInt32(littleEndian: unsafe source.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+            let alpha = word >> 24
+            return (alpha &- (word & 0xFF)) | (alpha &- (word >> 8 & 0xFF)) | (alpha &- (word >> 16 & 0xFF))
         }
 
         public var bytes: [UInt8] { pixels.withUnsafeBytes { unsafe [UInt8]($0) } }
 
         public func psnr(against other: Self) -> Double? {
             psnr(against: other, peak: 255) { p, q in
-                let (blue, green, red) = (Int(p.blue) - Int(q.blue), Int(p.green) - Int(q.green), Int(p.red) - Int(q.red))
+                let blue = Int(p.blue) - Int(q.blue)
+                let green = Int(p.green) - Int(q.green)
+                let red = Int(p.red) - Int(q.red)
                 return Double(blue * blue + green * green + red * red) / 3
             }
         }

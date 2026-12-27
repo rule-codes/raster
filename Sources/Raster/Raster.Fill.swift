@@ -8,28 +8,21 @@ extension Raster {
         @usableFromInline
         internal let origin: Int
         @usableFromInline
-        internal var area: [Scalar]
-        @usableFromInline
-        internal var cover: [Scalar]
-        @usableFromInline
-        internal var full: [Int]
-        @usableFromInline
-        internal var touched: [Bool]
+        internal var cells: [Cell]
         @usableFromInline
         internal var bands = 0
         @usableFromInline
         internal var active: [Side] = []
         @usableFromInline
         internal var entries: [(above: Scalar, below: Scalar, turn: Int)] = []
+        @usableFromInline
+        internal var order: [(above: Scalar, below: Scalar, turn: Int)] = []
 
         @inlinable
         internal init(rule: Direction::Direction.Winding.Rule, origin: Int, span: Int) {
             self.rule = rule
             self.origin = origin
-            self.area = [Scalar](repeating: 0, count: span)
-            self.cover = [Scalar](repeating: 0, count: span + 1)
-            self.full = [Int](repeating: 0, count: span + 1)
-            self.touched = [Bool](repeating: false, count: span)
+            self.cells = [Cell](repeating: Cell(), count: Swift.max(span &+ 1, 1))
         }
     }
 }
@@ -37,40 +30,37 @@ extension Raster {
 extension Raster.Fill {
     @inlinable
     internal mutating func add(above: Scalar, below: Scalar, height: Scalar, sign: Int) {
-        let span = area.count
+        let span = cells.count &- 1
         let base = Scalar(origin)
         let low = Swift.min(above, below) - base
         let high = Swift.max(above, below) - base
-        let signed = sign > 0 ? height : -height
-        guard high > 0 else {
-            cover[0] += signed
-            full[0] += sign
-            return
-        }
-        guard low < Scalar(span) else { return }
-        let first = low > 0 ? Int(low.rounded(.down)) : 0
-        let end = high < Scalar(span) ? Int(high.rounded(.up)) : span
+        let first = Raster.whole(low, .down, from: 0, to: span)
+        let end = Raster.whole(high, .up, from: 0, to: span)
         if end > first {
             let rate = height / (high - low)
             if high > low, rate.isFinite {
-                var column = first
-                while column < end {
+                for column in stride(from: first, to: end, by: 1) {
                     let left = Swift.max(low, Scalar(column))
-                    let right = Swift.min(high, Scalar(column + 1))
+                    let right = Swift.min(high, Scalar(column &+ 1))
                     let entered = (left - low) * rate
                     let departed = right == high ? height : (right - low) * rate
-                    let inside = entered + (departed - entered) * (Scalar(column + 1) - (left + right) / 2)
-                    area[column] += sign > 0 ? inside : -inside
-                    touched[column] = true
-                    column += 1
+                    let inside = entered + (departed - entered) * (Scalar(column &+ 1) - (left + right) / 2)
+                    touch(column, sign > 0 ? inside : -inside)
                 }
             } else {
-                area[first] += signed * (Scalar(first + 1) - low)
-                touched[first] = true
+                let inside = height * (Scalar(first &+ 1) - low)
+                touch(first, sign > 0 ? inside : -inside)
             }
         }
-        cover[end] += signed
-        full[end] += sign
+        cells[end].cover += sign > 0 ? height : -height
+        cells[end].full &+= sign
+    }
+
+    @inlinable
+    @inline(__always)
+    internal mutating func touch(_ column: Int, _ inside: Scalar) {
+        cells[column].area += inside
+        cells[column].touched = true
     }
 
     @inlinable
@@ -81,36 +71,28 @@ extension Raster.Fill {
         }
         if splitting, entries.count > 1 {
             entries.sort { ($0.above, $0.below) < ($1.above, $1.below) }
-            var crossed = false
-            for index in entries.indices.dropFirst() where entries[index - 1].below > entries[index].below {
-                crossed = true
-                break
+            var cuts: [Scalar] = []
+            order.removeAll(keepingCapacity: true)
+            for right in entries {
+                var passed = 0
+                for left in order.reversed() {
+                    guard left.below > right.below else { break }
+                    let apart = right.above - left.above
+                    let cut = upper + (lower - upper) * apart / (apart + (left.below - right.below))
+                    if cut > upper, cut < lower { cuts.append(cut) }
+                    passed &+= 1
+                }
+                order.insert(right, at: order.count &- passed)
             }
-            if crossed {
-                var cuts: [Scalar] = []
-                var order = entries
-                for index in order.indices.dropFirst() {
-                    var position = index
-                    while position > 0, order[position - 1].below > order[position].below {
-                        let left = order[position - 1]
-                        let right = order[position]
-                        let apart = right.above - left.above
-                        let cut = upper + (lower - upper) * apart / (apart + (left.below - right.below))
-                        if cut > upper, cut < lower { cuts.append(cut) }
-                        order.swapAt(position - 1, position)
-                        position -= 1
-                    }
+            if !cuts.isEmpty {
+                cuts.sort()
+                var previous = upper
+                for cut in cuts where cut > previous {
+                    band(from: previous, to: cut, splitting: false)
+                    previous = cut
                 }
-                if !cuts.isEmpty {
-                    cuts.sort()
-                    var previous = upper
-                    for cut in cuts where cut > previous {
-                        band(from: previous, to: cut, splitting: false)
-                        previous = cut
-                    }
-                    band(from: previous, to: lower, splitting: false)
-                    return
-                }
+                band(from: previous, to: lower, splitting: false)
+                return
             }
         }
         if !splitting || entries.count > 1 {
@@ -119,28 +101,23 @@ extension Raster.Fill {
         let height = lower - upper
         var winding = 0
         var inside = false
-        var index = 0
-        while index < entries.count {
-            let entry = entries[index]
-            winding += entry.turn
-            index += 1
-            while index < entries.count, entries[index].above == entry.above, entries[index].below == entry.below {
-                winding += entries[index].turn
-                index += 1
-            }
+        var rest = entries[...]
+        while let entry = rest.popFirst() {
+            winding &+= entry.turn
+            if let next = rest.first, next.above == entry.above, next.below == entry.below { continue }
             let within = rule.contains(Direction::Direction.Winding.Number(exactly: winding))
             if within != inside {
                 add(above: entry.above, below: entry.below, height: height, sign: within ? 1 : -1)
                 inside = within
             }
         }
-        bands += 1
+        bands &+= 1
     }
 
     @inlinable
     internal mutating func sweep(_ row: Int) {
         let upper = Scalar(row)
-        let lower = Scalar(row + 1)
+        let lower = Scalar(row &+ 1)
         var levels: [Scalar] = []
         for side in active {
             if side.top.y > upper, side.top.y < lower { levels.append(side.top.y) }
@@ -159,28 +136,18 @@ extension Raster.Fill {
 
 extension Raster.Fill where Pixel: BinaryFloatingPoint {
     @inlinable
-    internal mutating func write(into output: inout [Pixel], at offset: Int) {
+    internal mutating func write(into output: inout Raster, left: Int, row: Int) {
         var run: Scalar = 0
         var count = 0
-        for column in area.indices {
-            run += cover[column]
-            count += full[column]
-            var value = run
-            if touched[column] {
-                value += area[column]
-            } else if count == bands {
-                value = 1
-            } else if count == 0 {
-                value = 0
-            }
-            if value > 0 { output[offset + column] = value < 1 ? Pixel(value) : 1 }
-            area[column] = 0
-            cover[column] = 0
-            full[column] = 0
-            touched[column] = false
+        let span = cells.count &- 1
+        for column in cells.indices {
+            let cell = cells[column]
+            cells[column] = Cell()
+            run += cell.cover
+            count &+= cell.full
+            let value = cell.touched ? run + cell.area : count == bands ? 1 : count == 0 ? 0 : run
+            if value > 0, column < span { output[column: left &+ column, row: row] = value < 1 ? Pixel(value) : 1 }
         }
-        cover[area.count] = 0
-        full[area.count] = 0
     }
 
     @inlinable
@@ -189,13 +156,13 @@ extension Raster.Fill where Pixel: BinaryFloatingPoint {
         rule: Direction::Direction.Winding.Rule,
         left: Int,
         top: Int,
-        columns: Int,
-        rows: Int
-    ) -> [Pixel] {
-        var output = [Pixel](repeating: 0, count: columns * rows)
+        _ extent: Extent
+    ) -> Raster {
+        var output = Raster(extent, repeating: 0)
+        let (right, floor) = (left &+ extent.columns, top &+ extent.rows)
         let ceiling = Scalar(top)
-        let ground = Scalar(top + rows)
-        let wall = Scalar(left + columns)
+        let ground = Scalar(floor)
+        let wall = Scalar(right)
         var kept = sides.filter { $0.bottom.y > ceiling && $0.top.y < ground }
         guard var lowest = kept.first?.low, var highest = kept.first?.high, var deepest = kept.first?.bottom.y else {
             return output
@@ -206,30 +173,28 @@ extension Raster.Fill where Pixel: BinaryFloatingPoint {
             deepest = Swift.max(deepest, side.bottom.y)
         }
         kept.removeAll { $0.low >= wall }
-        guard !kept.isEmpty else { return output }
         kept.sort { $0.top.y < $1.top.y }
-        let firstColumn = Raster.whole(lowest, .down, from: left, to: left + columns)
-        let endColumn = Raster.whole(highest, .up, from: left, to: left + columns)
-        let firstRow = Raster.whole(kept[0].top.y, .down, from: top, to: top + rows)
-        let endRow = Raster.whole(deepest, .up, from: top, to: top + rows)
+        guard let highestTop = kept.first?.top.y else { return output }
+        let firstColumn = Raster.whole(lowest, .down, from: left, to: right)
+        let endColumn = Raster.whole(highest, .up, from: left, to: right)
+        let firstRow = Raster.whole(highestTop, .down, from: top, to: floor)
+        let endRow = Raster.whole(deepest, .up, from: top, to: floor)
         guard firstColumn < endColumn else { return output }
 
-        var fill = Self(rule: rule, origin: firstColumn, span: endColumn - firstColumn)
-        var next = 0
-        var row = firstRow
-        while row < endRow {
+        var fill = Self(rule: rule, origin: firstColumn, span: endColumn &- firstColumn)
+        var waiting = kept[...]
+        for row in stride(from: firstRow, to: endRow, by: 1) {
             let upper = Scalar(row)
-            let lower = Scalar(row + 1)
+            let lower = Scalar(row &+ 1)
             fill.active.removeAll { $0.bottom.y <= upper }
-            while next < kept.count, kept[next].top.y < lower {
-                if kept[next].bottom.y > upper { fill.active.append(kept[next]) }
-                next += 1
+            while let next = waiting.first, next.top.y < lower {
+                if next.bottom.y > upper { fill.active.append(next) }
+                waiting = waiting.dropFirst()
             }
             if !fill.active.isEmpty {
                 fill.sweep(row)
-                fill.write(into: &output, at: (row - top) * columns + (firstColumn - left))
+                fill.write(into: &output, left: firstColumn &- left, row: row &- top)
             }
-            row += 1
         }
         return output
     }

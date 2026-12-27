@@ -31,10 +31,10 @@ extension Raster.Region {
         let top = Raster.whole(rectangle.lly.underlying, .down, from: 0, to: rows)
         let bottom = Raster.whole(rectangle.ury.underlying, .up, from: top, to: rows)
         self.init(
-            x: Ordinal(UInt(left)),
-            y: Ordinal(UInt(top)),
-            width: Cardinal(UInt(right - left)),
-            height: Cardinal(UInt(bottom - top))
+            x: Ordinal(left.magnitude),
+            y: Ordinal(top.magnitude),
+            width: Cardinal((right &- left).magnitude),
+            height: Cardinal((bottom &- top).magnitude)
         )
     }
 }

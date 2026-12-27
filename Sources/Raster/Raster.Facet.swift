@@ -19,9 +19,9 @@ extension Raster {
             var second = triangle[1]
             var third = triangle[2]
             guard
-                triangle.indices.allSatisfy({ index in
-                    triangle[index].x.isFinite && triangle[index].y.isFinite && triangle[index].z.isFinite
-                })
+                first.x.isFinite, first.y.isFinite, first.z.isFinite,
+                second.x.isFinite, second.y.isFinite, second.z.isFinite,
+                third.x.isFinite, third.y.isFinite, third.z.isFinite
             else { return nil }
             let turn = (second.x - first.x) * (third.y - first.y) - (second.y - first.y) * (third.x - first.x)
             guard turn > 0 || turn < 0 else { return nil }
@@ -34,7 +34,7 @@ extension Raster {
             ]
             depths = [first.z, second.z, third.z]
             let spread = first.z.magnitude + second.z.magnitude + third.z.magnitude
-            floor = Swift.min(first.z, second.z, third.z) - 16 * Scalar.ulpOfOne * spread
+            floor = Swift.min(first.z, second.z, third.z) - Scalar.ulpOfOne * Scalar(16) * spread
             low = (Swift.min(first.x, second.x, third.x), Swift.min(first.y, second.y, third.y))
             high = (Swift.max(first.x, second.x, third.x), Swift.max(first.y, second.y, third.y))
         }
@@ -63,7 +63,6 @@ extension Raster.Facet {
         let third = edges[2].side(x: x, level: levels[2])
         guard third > 0 || (third == 0 && edges[2].owns) else { return nil }
         let sum = first + second + third
-        guard sum > 0 else { return nil }
         let one = first / sum
         let two = second / sum
         let three = third / sum
@@ -78,26 +77,18 @@ extension Raster.Facet {
         let half: Scalar = 1 / 2
         var low = first
         var high = end
-        var edge = 0
-        while edge < 3, low < high {
-            let border = edges[edge]
-            edge += 1
-            guard border.run.y > 0 || border.run.y < 0 else {
-                guard border.admits(x: Raster.real(low) + half, y: y) else { return (first, first) }
-                continue
-            }
-            let level = border.run.x * (y - border.anchor.y)
-            guard level.isFinite, border.run.y.isFinite else { continue }
-            let crossing = border.anchor.x + level / border.run.y - half
-            if border.reversed == (border.run.y > 0) {
-                let column = Raster.whole(crossing, .down, from: low, to: high) - 1
-                if column > low, !border.admits(x: Raster.real(column - 1) + half, y: y) { low = column }
+        for index in edges.indices {
+            let border = edges[index]
+            let crossing = border.anchor.x + border.level(y: y) / border.run.y - half
+            if border.reversed {
+                let column = Raster.whole(crossing, .down, from: low, to: high) &- 1
+                if column > low, !border.admits(x: Raster.real(column &- 1) + half, y: y) { low = column }
             } else {
-                let column = Raster.whole(crossing, .up, from: low, to: high) + 2
+                let column = Raster.whole(crossing, .up, from: low, to: high) &+ 2
                 if column < high, !border.admits(x: Raster.real(column) + half, y: y) { high = column }
             }
         }
-        return low < high ? (low, high) : (first, first)
+        return (low, high)
     }
 }
 

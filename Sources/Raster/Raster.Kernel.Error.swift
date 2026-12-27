@@ -4,5 +4,6 @@ extension Raster.Kernel {
         case even
         case weight
         case zero
+        case radius
     }
 }

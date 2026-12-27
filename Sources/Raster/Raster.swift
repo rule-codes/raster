@@ -3,17 +3,15 @@ public import Geometry
 public import Numeric
 
 @frozen public struct Raster<Pixel> {
-    public let width: Cardinal
-    public let height: Cardinal
+    @usableFromInline
+    internal let extent: Extent
     @usableFromInline
     internal var storage: [Pixel]
 
     @inlinable
     public init(width: Cardinal, height: Cardinal, pixels: [Pixel]) throws(Error) {
-        let (count, overflow) = Int(bitPattern: width).multipliedReportingOverflow(by: Int(bitPattern: height))
-        guard !overflow, count >= 0, pixels.count == count else { throw .count }
-        self.width = width
-        self.height = height
+        guard let extent = Extent(width, height), pixels.count == extent.count else { throw .count }
+        self.extent = extent
         self.storage = pixels
     }
 }
@@ -24,20 +22,29 @@ extension Raster: Sendable where Pixel: Sendable {}
 
 extension Raster {
     @inlinable
-    public init(width: Cardinal, height: Cardinal, repeating pixel: Pixel) {
-        self.init(columns: Int(bitPattern: width), rows: Int(bitPattern: height), repeating: pixel)
+    public static var empty: Self { Self(Extent(), valid: []) }
+
+    @inlinable
+    public init(width: Cardinal, height: Cardinal, repeating pixel: Pixel) throws(Error) {
+        guard let extent = Extent(width, height) else { throw .count }
+        self.init(extent, repeating: pixel)
     }
 
     @inlinable
-    public init<Failure: Swift::Error>(
+    public init?<Failure: Swift::Error>(
         width: Cardinal,
         height: Cardinal,
         _ pixel: (_ x: Ordinal, _ y: Ordinal) throws(Failure) -> Pixel
     ) throws(Failure) {
-        self = try Self.filled(columns: Int(bitPattern: width), rows: Int(bitPattern: height)) { x, y throws(Failure) in
-            try pixel(Ordinal(UInt(x)), Ordinal(UInt(y)))
-        }
+        guard let extent = Extent(width, height) else { return nil }
+        self = try Self.filled(extent) { x, y throws(Failure) in try pixel(Ordinal(x.magnitude), Ordinal(y.magnitude)) }
     }
+
+    @inlinable
+    public var width: Cardinal { Cardinal(columns.magnitude) }
+
+    @inlinable
+    public var height: Cardinal { Cardinal(rows.magnitude) }
 
     @inlinable
     public var pixels: [Pixel] { storage }
@@ -46,51 +53,54 @@ extension Raster {
     public var isEmpty: Bool { storage.isEmpty }
 
     @inlinable
-    public subscript(x x: Ordinal, y y: Ordinal) -> Pixel {
-        get {
-            precondition(x < Ordinal(width) && y < Ordinal(height), "A pixel position lies inside its raster")
-            return pixels[offset(x: x, y: y)]
-        }
-        set {
-            precondition(x < Ordinal(width) && y < Ordinal(height), "A pixel position lies inside its raster")
-            storage[offset(x: x, y: y)] = newValue
-        }
+    public subscript(x x: Ordinal, y y: Ordinal) -> Pixel? {
+        guard x < Ordinal(width), y < Ordinal(height) else { return nil }
+        return self[column: Int(bitPattern: x), row: Int(bitPattern: y)]
     }
 
     @inlinable
-    public func row(_ y: Ordinal) -> ArraySlice<Pixel> {
-        precondition(y < Ordinal(height), "A row lies inside its raster")
-        let start = offset(x: .zero, y: y)
-        return pixels[start..<(start + columns)]
+    public mutating func replace(x: Ordinal, y: Ordinal, with pixel: Pixel) throws(Error) {
+        guard x < Ordinal(width), y < Ordinal(height) else { throw .bounds }
+        self[column: Int(bitPattern: x), row: Int(bitPattern: y)] = pixel
+    }
+
+    @inlinable
+    public func row(_ y: Ordinal) -> ArraySlice<Pixel>? {
+        guard y < Ordinal(height) else { return nil }
+        return storage.dropFirst(Swift.max(Int(bitPattern: y) &* columns, 0)).prefix(columns)
     }
 }
 
 extension Raster {
     @inlinable
     public func cropped(to region: Region) throws(Error) -> Self {
-        let left = Int(bitPattern: region.x)
-        let top = Int(bitPattern: region.y)
-        let wide = Int(bitPattern: region.width)
-        let tall = Int(bitPattern: region.height)
-        guard left >= 0, top >= 0, wide >= 0, tall >= 0, wide <= columns - left, tall <= rows - top else {
-            throw .bounds
-        }
-        return Self.filled(columns: wide, rows: tall) { x, y in self[column: left + x, row: top + y] }
+        guard let left = Int(exactly: region.x), let top = Int(exactly: region.y),
+            let extent = Extent(region.width, region.height),
+            holds(extent, left: left, top: top)
+        else { throw .bounds }
+        return Self.filled(extent) { x, y in self[column: left &+ x, row: top &+ y] }
     }
 
     @inlinable
     public func replacing(x: Ordinal, y: Ordinal, with other: Self) throws(Error) -> Self {
-        let region = Region(x: x, y: y, width: other.width, height: other.height)
-        let left = Int(bitPattern: region.x)
-        let top = Int(bitPattern: region.y)
-        guard left >= 0, top >= 0, other.columns <= columns - left, other.rows <= rows - top else {
-            throw .bounds
-        }
+        guard let left = Int(exactly: x), let top = Int(exactly: y), holds(other.extent, left: left, top: top) else { throw .bounds }
         var result = self
-        for index in other.pixels.indices {
-            result.storage[(top + index / other.columns) * columns + left + index % other.columns] = other.pixels[index]
-        }
+        result.place(other, left: left, top: top)
         return result
+    }
+
+    @inlinable
+    internal func holds(_ other: Extent, left: Int, top: Int) -> Bool {
+        left >= 0 && top >= 0 && other.columns <= columns - left && other.rows <= rows - top
+    }
+
+    @inlinable
+    internal mutating func place(_ other: Self, left: Int, top: Int) {
+        for row in 0..<other.rows {
+            for column in 0..<other.columns {
+                self[column: left &+ column, row: top &+ row] = other[column: column, row: row]
+            }
+        }
     }
 }
 
@@ -98,37 +108,34 @@ extension Raster {
     @inlinable
     public init(tiling tiles: [Self], columns: Cardinal, gap: Cardinal = .zero, fill: Pixel) throws(Error) {
         guard !tiles.isEmpty else {
-            self.init(columns: 0, rows: 0, repeating: fill)
+            self = .empty
             return
         }
-        let limit = Int(bitPattern: columns)
-        let space = Int(bitPattern: gap)
-        guard limit > 0, space >= 0 else { throw .count }
+        let limit = Int(clamping: columns)
+        guard limit > 0, let space = Int(exactly: gap) else { throw .count }
         let across = Swift.min(limit, tiles.count)
-        let down = tiles.count / across + (tiles.count % across == 0 ? 0 : 1)
         var widths = [Int](repeating: 0, count: across)
-        var heights = [Int](repeating: 0, count: down)
-        for index in tiles.indices {
-            widths[index % across] = Swift.max(widths[index % across], tiles[index].columns)
-            heights[index / across] = Swift.max(heights[index / across], tiles[index].rows)
-        }
-        guard let wide = Self.start(&widths, gap: space), let tall = Self.start(&heights, gap: space) else {
-            throw .count
-        }
-        let lefts = widths
-        let tops = heights
-        let (count, overflow) = wide.multipliedReportingOverflow(by: tall)
-        guard !overflow else { throw .count }
-        var pixels = [Pixel](repeating: fill, count: count)
-        for index in tiles.indices {
-            let tile = tiles[index]
-            let left = lefts[index % across]
-            let top = tops[index / across]
-            for position in tile.storage.indices {
-                pixels[(top + position / tile.columns) * wide + left + position % tile.columns] = tile.storage[position]
+        var heights: [Int] = []
+        heights.reserveCapacity(tiles.count / across + 1)
+        var rest = tiles[...]
+        while !rest.isEmpty {
+            var tall = 0
+            for index in widths.indices {
+                guard let tile = rest.popFirst() else { break }
+                widths[index] = Swift.max(widths[index], tile.columns)
+                tall = Swift.max(tall, tile.rows)
             }
+            heights.append(tall)
         }
-        self.init(width: Cardinal(UInt(wide)), height: Cardinal(UInt(tall)), valid: pixels)
+        guard let wide = Self.start(&widths, gap: space), let tall = Self.start(&heights, gap: space),
+            let extent = Extent(Cardinal(wide.magnitude), Cardinal(tall.magnitude))
+        else { throw .count }
+        self.init(extent, repeating: fill)
+        rest = tiles[...]
+        for top in heights {
+            for (left, tile) in Swift.zip(widths, rest) { place(tile, left: left, top: top) }
+            rest = rest.dropFirst(across)
+        }
     }
 
     @inlinable
@@ -158,7 +165,7 @@ extension Raster {
         var result: [Result] = []
         result.reserveCapacity(pixels.count)
         for pixel in pixels { result.append(try transform(pixel)) }
-        return Raster<Result>(width: width, height: height, valid: result)
+        return Raster<Result>(extent, valid: result)
     }
 
     @inlinable
@@ -166,11 +173,11 @@ extension Raster {
         _ other: Raster<Other>,
         _ combine: (Pixel, Other) throws(Failure) -> Result
     ) throws(Failure) -> Raster<Result>? {
-        guard width == other.width, height == other.height else { return nil }
+        guard extent == other.extent else { return nil }
         var result: [Result] = []
         result.reserveCapacity(pixels.count)
-        for index in pixels.indices { result.append(try combine(pixels[index], other.pixels[index])) }
-        return Raster<Result>(width: width, height: height, valid: result)
+        for (first, second) in Swift.zip(storage, other.storage) { result.append(try combine(first, second)) }
+        return Raster<Result>(extent, valid: result)
     }
 
     @inlinable
@@ -201,7 +208,8 @@ extension Raster {
         _ sampling: Sampling,
         edge: Edge,
         mixing mix: (Pixel, Pixel, Scalar) throws(Failure) -> Pixel
-    ) throws(Failure) -> Pixel {
+    ) throws(Failure) -> Pixel? {
+        guard point.x.isFinite, point.y.isFinite, !isEmpty || edge.isConstant else { return nil }
         switch sampling {
         case .nearest:
             return self[column: Self.floor(point.x), row: Self.floor(point.y), edge: edge]
@@ -229,16 +237,14 @@ extension Raster {
     ) throws(Failure) -> Value {
         let left = across.rounded(.down)
         let top = down.rounded(.down)
-        let reach: Scalar = 0x1p30
-        let column = Int(Swift.min(Swift.max(left, -reach), reach))
-        let row = Int(Swift.min(Swift.max(top, -reach), reach))
+        let (column, row) = (lattice(left), lattice(top))
         let right = across - left
         let below = down - top
         let first = try value(column, row)
-        let upper = right > 0 ? try mix(first, try value(column &+ 1, row), right) : first
-        guard below > 0 else { return upper }
+        let upper = right != 0 ? try mix(first, try value(column &+ 1, row), right) : first
+        guard below != 0 else { return upper }
         let next = try value(column, row &+ 1)
-        let lower = right > 0 ? try mix(next, try value(column &+ 1, row &+ 1), right) : next
+        let lower = right != 0 ? try mix(next, try value(column &+ 1, row &+ 1), right) : next
         return try mix(upper, lower, below)
     }
 
@@ -250,9 +256,10 @@ extension Raster {
         edge: Edge,
         mixing mix: (Pixel, Pixel, Scalar) throws(Failure) -> Pixel,
         from source: (Point<2, Scalar>) throws(Failure) -> Point<2, Scalar>
-    ) throws(Failure) -> Self {
+    ) throws(Failure) -> Self? {
+        guard let extent = Extent(width, height) else { return nil }
         let half: Scalar = 1 / 2
-        return try Self.filled(columns: Int(bitPattern: width), rows: Int(bitPattern: height)) { x, y throws(Failure) in
+        return try Self.found(extent) { x, y throws(Failure) in
             let point = try source(Point(x: Self.real(x) + half, y: Self.real(y) + half))
             return try self.sample(at: point, sampling, edge: edge, mixing: mix)
         }
@@ -266,12 +273,11 @@ extension Raster {
         _ sampling: Sampling,
         edge: Edge,
         mixing mix: (Pixel, Pixel, Scalar) throws(Failure) -> Pixel
-    ) throws(Failure) -> Self {
-        let across = (map[0, 0], map[0, 1], map[0, 2])
-        let down = (map[1, 0], map[1, 1], map[1, 2])
+    ) throws(Failure) -> Self? {
+        let (across, down) = (map.rows[0], map.rows[1])
         return try warped(width: width, height: height, sampling, edge: edge, mixing: mix) { (point: Point<2, Scalar>) throws(Failure) -> Point<2, Scalar> in
             let (x, y) = (point.x, point.y)
-            return Point(x: across.0 * x + across.1 * y + across.2, y: down.0 * x + down.1 * y + down.2)
+            return Point(x: across[0] * x + across[1] * y + across[2], y: down[0] * x + down[1] * y + down[2])
         }
     }
 }
@@ -283,17 +289,16 @@ extension Raster {
         height: Cardinal,
         _ filter: Filter,
         mixing mix: (Pixel, Pixel, Scalar) throws(Failure) -> Pixel
-    ) throws(Failure) -> Self {
-        let wide = Int(bitPattern: width)
-        let tall = Int(bitPattern: height)
-        guard wide > 0, tall > 0 else { return Self(width: width, height: height, valid: []) }
-        precondition(!isEmpty, "An empty raster has no pixel to resample")
-        let across: [Chain<Scalar>] = filter.chains(from: columns, to: wide)
-        let down: [Chain<Scalar>] = filter.chains(from: rows, to: tall)
-        let narrowed = try Self.filled(columns: wide, rows: rows) { x, y throws(Failure) in
+    ) throws(Failure) -> Self? {
+        guard let extent = Extent(width, height) else { return nil }
+        guard extent.count > 0 else { return Self(extent, valid: []) }
+        guard !isEmpty, let narrow = Extent(width, self.height) else { return nil }
+        let across: [Chain<Scalar>] = filter.chains(from: columns, to: extent.columns)
+        let down: [Chain<Scalar>] = filter.chains(from: rows, to: extent.rows)
+        let narrowed = try Self.filled(narrow) { x, y throws(Failure) in
             try across[x].value(mixing: mix) { self[column: $0, row: y] }
         }
-        return try Self.filled(columns: wide, rows: tall) { x, y throws(Failure) in
+        return try Self.filled(extent) { x, y throws(Failure) in
             try down[y].value(mixing: mix) { narrowed[column: x, row: $0] }
         }
     }
@@ -313,59 +318,59 @@ extension Raster {
 
 extension Raster {
     @inlinable
-    internal var columns: Int { Int(bitPattern: width) }
+    internal var columns: Int { extent.columns }
     @inlinable
-    internal var rows: Int { Int(bitPattern: height) }
+    internal var rows: Int { extent.rows }
 
     @inlinable
-    internal func offset(x: Ordinal, y: Ordinal) -> Int {
-        let column = Int(bitPattern: x)
-        let row = Int(bitPattern: y)
-        return row * columns + column
-    }
-
-    @inlinable
-    internal init(width: Cardinal, height: Cardinal, valid pixels: [Pixel]) {
-        self.width = width
-        self.height = height
+    package init(_ extent: Extent, valid pixels: [Pixel]) {
+        self.extent = extent
         self.storage = pixels
     }
 
     @inlinable
-    internal init(columns: Int, rows: Int, repeating pixel: Pixel) {
-        precondition(columns >= 0 && rows >= 0, "A raster's width and height fit a signed word")
-        let (count, overflow) = columns.multipliedReportingOverflow(by: rows)
-        precondition(!overflow, "A raster's pixel count fits a signed word")
-        self.init(
-            width: Cardinal(UInt(columns)),
-            height: Cardinal(UInt(rows)),
-            valid: [Pixel](repeating: pixel, count: count)
-        )
+    internal init(_ extent: Extent, repeating pixel: Pixel) {
+        self.init(extent, valid: [Pixel](repeating: pixel, count: extent.count))
     }
 
     @inlinable
     internal static func filled<Failure: Swift::Error>(
-        columns: Int,
-        rows: Int,
+        _ extent: Extent,
         _ pixel: (_ column: Int, _ row: Int) throws(Failure) -> Pixel
     ) throws(Failure) -> Self {
-        precondition(columns >= 0 && rows >= 0, "A raster's width and height fit a signed word")
-        let (count, overflow) = columns.multipliedReportingOverflow(by: rows)
-        precondition(!overflow, "A raster's pixel count fits a signed word")
-        let pixels = try unsafe [Pixel](unsafeUninitializedCapacity: count) { output, initialized throws(Failure) in
-            for row in 0..<rows {
-                for column in 0..<columns {
+        let pixels = try unsafe [Pixel](unsafeUninitializedCapacity: extent.count) { output, initialized throws(Failure) in
+            for row in 0..<extent.rows {
+                for column in 0..<extent.columns {
                     let value = try pixel(column, row)
                     unsafe (output.baseAddress.unsafelyUnwrapped + initialized).initialize(to: value)
-                    initialized += 1
+                    initialized &+= 1
                 }
             }
         }
-        return Self(width: Cardinal(UInt(columns)), height: Cardinal(UInt(rows)), valid: pixels)
+        return Self(extent, valid: pixels)
     }
 
     @inlinable
-    internal subscript(column column: Int, row row: Int) -> Pixel { storage[row * columns + column] }
+    internal static func found<Failure: Swift::Error>(
+        _ extent: Extent,
+        _ pixel: (_ column: Int, _ row: Int) throws(Failure) -> Pixel?
+    ) throws(Failure) -> Self? {
+        var pixels: [Pixel] = []
+        pixels.reserveCapacity(extent.count)
+        for row in 0..<extent.rows {
+            for column in 0..<extent.columns {
+                guard let value = try pixel(column, row) else { return nil }
+                pixels.append(value)
+            }
+        }
+        return Self(extent, valid: pixels)
+    }
+
+    @inlinable
+    internal subscript(column column: Int, row row: Int) -> Pixel {
+        get { storage[row &* columns &+ column] }
+        set { storage[row &* columns &+ column] = newValue }
+    }
 
     @inlinable
     @inline(__always)
@@ -379,8 +384,7 @@ extension Raster {
     @inlinable
     internal func outside(column: Int, row: Int, edge: Edge) -> Pixel {
         if case .constant(let pixel) = edge { return pixel }
-        precondition(!isEmpty, "An empty raster has no pixel to sample")
-        return storage[edge.position(row, in: rows) * columns + edge.position(column, in: columns)]
+        return self[column: edge.position(column, in: columns), row: edge.position(row, in: rows)]
     }
 
     @inlinable
@@ -390,32 +394,24 @@ extension Raster {
         edge: Edge,
         mixing mix: (Pixel, Pixel, Scalar) throws(Failure) -> Pixel
     ) throws(Failure) -> Self {
+        let (first, last) = (chain.first, chain.last)
+        guard first != 0 || last != 0 else { return self }
         let step = down ? columns : 1
-        let offsets = chain.offsets
-        let parameters = chain.parameters
-        guard let first = offsets.first, let last = offsets.last, first != 0 || last != 0 else { return self }
-        let low = -first
-        let high = (down ? rows : columns) - last
-        let strides = offsets.map { $0 * step }
+        let low = 0 &- first
+        let high = (down ? rows : columns) &- last
+        let start = first &* step
+        let rest = chain.rest.map { (stride: $0.offset &* step, parameter: $0.parameter) }
         return try storage.withUnsafeBufferPointer { pixels throws(Failure) -> Self in
-            try strides.withUnsafeBufferPointer { strides throws(Failure) -> Self in
-                try parameters.withUnsafeBufferPointer { parameters throws(Failure) -> Self in
-                    try Self.filled(columns: columns, rows: rows) { x, y throws(Failure) in
-                        let position = down ? y : x
-                        if position >= low, position < high {
-                            let base = y &* columns &+ x
-                            var result = unsafe pixels[base &+ strides[0]]
-                            var index = 1
-                            while index < strides.count {
-                                result = try mix(result, unsafe pixels[base &+ strides[index]], unsafe parameters[index])
-                                index += 1
-                            }
-                            return result
-                        }
-                        return try chain.value(mixing: mix) { offset in
-                            down ? self[column: x, row: y + offset, edge: edge] : self[column: x + offset, row: y, edge: edge]
-                        }
-                    }
+            try Self.filled(extent) { x, y throws(Failure) in
+                let position = down ? y : x
+                if position >= low, position < high {
+                    let base = y &* columns &+ x
+                    var result = unsafe pixels[base &+ start]
+                    for tap in rest { result = try mix(result, unsafe pixels[base &+ tap.stride], tap.parameter) }
+                    return result
+                }
+                return try chain.value(mixing: mix) { offset in
+                    down ? self[column: x, row: y &+ offset, edge: edge] : self[column: x &+ offset, row: y, edge: edge]
                 }
             }
         }
@@ -428,30 +424,31 @@ extension Raster {
         from lower: Int,
         to upper: Int
     ) -> Int {
-        let rounded = value.rounded(rule)
-        guard rounded > real(lower) else { return lower }
-        guard rounded < real(upper) else { return upper }
-        return word(rounded)
+        clamped(value.rounded(rule), from: lower, to: upper)
+    }
+
+    @inlinable
+    @inline(__always)
+    internal static func clamped<Scalar: BinaryFloatingPoint>(_ value: Scalar, from lower: Int, to upper: Int) -> Int {
+        guard let word = word(value) else { return value > 0 ? upper : lower }
+        return Swift.min(Swift.max(word, lower), upper)
     }
 
     @inlinable
     internal static func origin(_ position: Ordinal) -> Int {
-        let limit = Int.max / 4
-        let value = Int(bitPattern: position)
-        return value >= 0 && value < limit ? value : limit
+        Swift.min(Int(exactly: position) ?? .max, Int.max / 4)
+    }
+
+    @inlinable
+    @inline(__always)
+    internal static func lattice<Scalar: BinaryFloatingPoint>(_ value: Scalar) -> Int {
+        let reach: Scalar = 0x1p30
+        return Int(Swift.max(-reach, Swift.min(reach, value)))
     }
 
     @inlinable
     internal static func floor<Scalar: BinaryFloatingPoint>(_ value: Scalar) -> Int {
-        precondition(value.isFinite, "A sample position is finite")
-        if let double = value as? Double {
-            return Int(Swift.min(Swift.max(double.rounded(.down), -0x1p62), 0x1p62))
-        }
-        if let float = value as? Float {
-            return Int(Swift.min(Swift.max(float.rounded(.down), -0x1p62), 0x1p62))
-        }
-        let limit = Scalar(sign: .plus, exponent: 62, significand: 1)
-        return Int(Swift.min(Swift.max(value.rounded(.down), -limit), limit))
+        whole(value, .down, from: -0x4000_0000_0000_0000, to: 0x4000_0000_0000_0000)
     }
 
     @inlinable
@@ -464,10 +461,10 @@ extension Raster {
 
     @inlinable
     @inline(__always)
-    internal static func word<Scalar: BinaryFloatingPoint>(_ value: Scalar) -> Int {
-        if let double = value as? Double { return Int(double) }
-        if let float = value as? Float { return Int(float) }
-        return Int(value)
+    internal static func word<Scalar: BinaryFloatingPoint>(_ value: Scalar) -> Int? {
+        if let double = value as? Double { return Int(exactly: double) }
+        if let float = value as? Float { return Int(exactly: float) }
+        return Int(exactly: value)
     }
 }
 
@@ -477,9 +474,9 @@ extension Raster {
         against other: Self,
         _ error: (Pixel, Pixel) throws(Failure) -> Scalar
     ) throws(Failure) -> Scalar? {
-        guard width == other.width, height == other.height, !pixels.isEmpty else { return nil }
+        guard extent == other.extent, !isEmpty else { return nil }
         var sum: Scalar = 0
-        for index in pixels.indices { sum += try error(pixels[index], other.pixels[index]) }
+        for (first, second) in Swift.zip(storage, other.storage) { sum += try error(first, second) }
         return sum / Scalar(pixels.count)
     }
 
@@ -489,24 +486,24 @@ extension Raster {
         tile: Cardinal,
         _ error: (Pixel, Pixel) throws(Failure) -> Scalar
     ) throws(Failure) -> Raster<Scalar>? {
-        let side = Int(bitPattern: tile)
-        guard width == other.width, height == other.height, !pixels.isEmpty, side > 0 else { return nil }
-        let across = (columns + side - 1) / side
-        let down = (rows + side - 1) / side
-        var means = [Scalar](repeating: 0, count: across * down)
+        let side = Int(clamping: tile)
+        guard extent == other.extent, !isEmpty, side > 0,
+            let tiles = Extent(Cardinal(((columns &- 1) / side &+ 1).magnitude), Cardinal(((rows &- 1) / side &+ 1).magnitude))
+        else { return nil }
+        var means = Raster<Scalar>(tiles, repeating: 0)
         for row in 0..<rows {
             for column in 0..<columns {
-                let index = row * columns + column
-                let place = row / side * across + column / side
-                means[place] += try error(pixels[index], other.pixels[index])
+                means[column: column / side, row: row / side] += try error(self[column: column, row: row], other[column: column, row: row])
             }
         }
-        for place in means.indices {
-            let wide = Swift.min(side, columns - place % across * side)
-            let tall = Swift.min(side, rows - place / across * side)
-            means[place] /= Scalar(wide * tall)
+        for row in 0..<tiles.rows {
+            for column in 0..<tiles.columns {
+                let wide = Swift.min(side, columns &- column &* side)
+                let tall = Swift.min(side, rows &- row &* side)
+                means[column: column, row: row] /= Scalar(wide &* tall)
+            }
         }
-        return Raster<Scalar>(width: Cardinal(UInt(across)), height: Cardinal(UInt(down)), valid: means)
+        return means
     }
 
     @inlinable
@@ -515,9 +512,9 @@ extension Raster {
         peak: Scalar,
         squared: (Pixel, Pixel) throws(Failure) -> Scalar
     ) throws(Failure) -> Scalar? {
-        guard width == other.width, height == other.height else { return nil }
+        guard extent == other.extent else { return nil }
         guard let mean = try mean(against: other, squared), mean > 0 else { return .infinity }
-        return 10 * Scalar.log10(peak * peak / mean)
+        return Scalar.log10(peak * peak / mean) * Scalar(10)
     }
 }
 
@@ -528,22 +525,18 @@ extension Raster {
         in region: Region,
         empty: Pixel,
         _ pixel: (_ triangle: Ordinal, _ weights: InlineArray<3, Scalar>, _ depth: Scalar) throws(Failure) -> Pixel
-    ) throws(Failure) -> Self {
-        let nearest = nearest(of: triangles, in: region)
-        let columns = Int(bitPattern: region.width)
+    ) throws(Failure) -> Self? {
+        guard let extent = Extent(region.width, region.height) else { return nil }
+        let (facets, nearest) = nearest(of: triangles, in: region, extent)
         let left = origin(region.x)
         let top = origin(region.y)
         let half: Scalar = 1 / 2
-        return try nearest.winners.withUnsafeBufferPointer { winners throws(Failure) -> Self in
-            try nearest.facets.withUnsafeBufferPointer { facets throws(Failure) -> Self in
-                try filled(columns: columns, rows: Int(bitPattern: region.height)) { column, row throws(Failure) in
-                    let winner = unsafe winners[row &* columns &+ column]
-                    guard winner >= 0, let facet = unsafe facets[winner],
-                        let sample = facet.sample(x: real(left + column) + half, y: real(top + row) + half)
-                    else { return empty }
-                    return try pixel(Ordinal(UInt(winner)), sample.weights, sample.depth)
-                }
-            }
+        return try filled(extent) { column, row throws(Failure) in
+            let fragment = nearest[column: column, row: row]
+            guard fragment.isFound, let facet = facets[fragment.triangle],
+                let sample = facet.sample(x: real(left &+ column) + half, y: real(top &+ row) + half)
+            else { return empty }
+            return try pixel(Ordinal(fragment.triangle.magnitude), sample.weights, sample.depth)
         }
     }
 
@@ -553,78 +546,63 @@ extension Raster {
         in region: Region,
         empty: Pixel,
         _ pixel: (_ triangle: Ordinal, _ depth: Scalar) throws(Failure) -> Pixel
-    ) throws(Failure) -> Self {
-        let nearest = nearest(of: triangles, in: region)
-        let columns = Int(bitPattern: region.width)
-        return try nearest.winners.withUnsafeBufferPointer { winners throws(Failure) -> Self in
-            try nearest.depths.withUnsafeBufferPointer { depths throws(Failure) -> Self in
-                try filled(columns: columns, rows: Int(bitPattern: region.height)) { column, row throws(Failure) in
-                    let at = row &* columns &+ column
-                    let winner = unsafe winners[at]
-                    guard winner >= 0 else { return empty }
-                    return try pixel(Ordinal(UInt(winner)), unsafe depths[at])
-                }
-            }
+    ) throws(Failure) -> Self? {
+        guard let extent = Extent(region.width, region.height) else { return nil }
+        let (_, nearest) = nearest(of: triangles, in: region, extent)
+        return try filled(extent) { column, row throws(Failure) in
+            let fragment = nearest[column: column, row: row]
+            guard fragment.isFound else { return empty }
+            return try pixel(Ordinal(fragment.triangle.magnitude), fragment.depth)
         }
     }
 
     @inlinable
     internal static func nearest<Scalar: BinaryFloatingPoint>(
         of triangles: some Swift::Sequence<InlineArray<3, Point<3, Scalar>>>,
-        in region: Region
-    ) -> (facets: [Facet<Scalar>?], winners: [Int], depths: [Scalar]) {
-        let columns = Int(bitPattern: region.width)
-        let rows = Int(bitPattern: region.height)
-        precondition(columns >= 0 && rows >= 0, "A raster's width and height fit a signed word")
-        let (count, overflow) = columns.multipliedReportingOverflow(by: rows)
-        precondition(!overflow, "A raster's pixel count fits a signed word")
+        in region: Region,
+        _ extent: Extent
+    ) -> (facets: [Facet<Scalar>?], fragments: Raster<Fragment<Scalar>>) {
+        let (columns, rows) = (extent.columns, extent.rows)
         let left = origin(region.x)
         let top = origin(region.y)
         let half: Scalar = 1 / 2
         var facets: [Facet<Scalar>?] = []
-        var winners = [Int](repeating: -1, count: count)
-        var depths = [Scalar](repeating: 0, count: count)
-        guard count > 0 else { return (facets, winners, depths) }
-        winners.withUnsafeMutableBufferPointer { winners in
-            depths.withUnsafeMutableBufferPointer { depths in
-                for triangle in triangles {
-                    let number = facets.count
-                    let facet = Facet(triangle)
-                    facets.append(facet)
-                    guard let facet else { continue }
-                    let firstColumn = whole(facet.low.x - half, .down, from: left, to: left + columns)
-                    let endColumn = whole(facet.high.x - half, .up, from: left - 1, to: left + columns - 1) + 1
-                    let firstRow = whole(facet.low.y - half, .down, from: top, to: top + rows)
-                    let endRow = whole(facet.high.y - half, .up, from: top - 1, to: top + rows - 1) + 1
-                    guard firstColumn < endColumn, firstRow < endRow else { continue }
-                    let narrow = endColumn - firstColumn <= 4
-                    var row = firstRow
-                    while row < endRow {
-                        let base = (row - top) &* columns &- left
-                        let y: Scalar = real(row) + half
-                        let span = narrow ? (first: firstColumn, end: endColumn) : facet.span(y: y, from: firstColumn, to: endColumn)
-                        let levels = facet.levels(y: y)
-                        var column = span.first
-                        while column < span.end {
-                            let at = base &+ column
-                            if unsafe winners[at] >= 0, unsafe depths[at] < facet.floor {
-                                column += 1
-                                continue
-                            }
-                            if let sample = facet.sample(x: real(column) + half, levels: levels) {
-                                if unsafe winners[at] < 0 || sample.depth < depths[at] {
-                                    unsafe winners[at] = number
-                                    unsafe depths[at] = sample.depth
-                                }
-                            }
-                            column += 1
+        var fragments = Raster<Fragment<Scalar>>(extent, repeating: Fragment())
+        guard extent.count > 0 else { return (facets, fragments) }
+        fragments.storage.withUnsafeMutableBufferPointer { fragments in
+            for triangle in triangles {
+                let number = facets.count
+                let facet = Facet(triangle)
+                facets.append(facet)
+                guard let facet else { continue }
+                let firstColumn = whole(facet.low.x - half, .down, from: left, to: left &+ columns)
+                let endColumn = whole(facet.high.x - half, .up, from: left &- 1, to: left &+ columns &- 1) &+ 1
+                let firstRow = whole(facet.low.y - half, .down, from: top, to: top &+ rows)
+                let endRow = whole(facet.high.y - half, .up, from: top &- 1, to: top &+ rows &- 1) &+ 1
+                guard firstColumn < endColumn, firstRow < endRow else { continue }
+                let narrow = endColumn &- firstColumn <= 4
+                var row = firstRow
+                while row < endRow {
+                    let base = (row &- top) &* columns &- left
+                    let y: Scalar = real(row) + half
+                    let span = narrow ? (first: firstColumn, end: endColumn) : facet.span(y: y, from: firstColumn, to: endColumn)
+                    let levels = facet.levels(y: y)
+                    var column = span.first
+                    while column < span.end {
+                        let at = base &+ column
+                        let kept = unsafe fragments[at]
+                        if !kept.isFound || kept.depth >= facet.floor, let sample = facet.sample(x: real(column) + half, levels: levels),
+                            !kept.isFound || sample.depth < kept.depth
+                        {
+                            unsafe fragments[at] = Fragment(triangle: number, depth: sample.depth)
                         }
-                        row += 1
+                        column &+= 1
                     }
+                    row &+= 1
                 }
             }
         }
-        return (facets, winners, depths)
+        return (facets, fragments)
     }
 
     @inlinable
@@ -634,7 +612,7 @@ extension Raster {
         height: Cardinal,
         empty: Pixel,
         _ pixel: (_ triangle: Ordinal, _ weights: InlineArray<3, Scalar>, _ depth: Scalar) throws(Failure) -> Pixel
-    ) throws(Failure) -> Self {
+    ) throws(Failure) -> Self? {
         try fragments(of: triangles, in: Region(x: .zero, y: .zero, width: width, height: height), empty: empty, pixel)
     }
 
@@ -645,7 +623,7 @@ extension Raster {
         height: Cardinal,
         empty: Pixel,
         _ pixel: (_ triangle: Ordinal, _ depth: Scalar) throws(Failure) -> Pixel
-    ) throws(Failure) -> Self {
+    ) throws(Failure) -> Self? {
         try fragments(of: triangles, in: Region(x: .zero, y: .zero, width: width, height: height), empty: empty, pixel)
     }
 }
@@ -657,20 +635,14 @@ extension Raster where Pixel: BinaryFloatingPoint {
         rule: Direction::Direction.Winding.Rule,
         in region: Region,
         tolerance: Geometry<Scalar, Space>.Length
-    ) throws(Geometry<Scalar, Space>.Path.Error) -> Self {
+    ) throws(Geometry<Scalar, Space>.Path.Error) -> Self? {
         let outline = try path.flattened(tolerance: tolerance)
-        let columns = Int(bitPattern: region.width)
-        let rows = Int(bitPattern: region.height)
-        precondition(columns >= 0 && rows >= 0, "A raster's width and height fit a signed word")
-        let (count, overflow) = columns.multipliedReportingOverflow(by: rows)
-        precondition(!overflow, "A raster's pixel count fits a signed word")
-        guard count > 0 else { return Self(width: region.width, height: region.height, valid: []) }
+        guard let extent = Extent(region.width, region.height) else { return nil }
+        guard extent.count > 0 else { return Self(extent, valid: []) }
         var sides: [Fill<Scalar>.Side] = []
         for subpath in outline.subpaths {
             var corners: [(x: Scalar, y: Scalar)] = [(subpath.start[0], subpath.start[1])]
-            for segment in subpath.segments {
-                guard case .line(let line) = segment else { continue }
-                corners.append((line.start[0], line.start[1]))
+            for case .line(let line) in subpath.segments {
                 corners.append((line.end[0], line.end[1]))
             }
             guard corners.allSatisfy({ $0.x.isFinite && $0.y.isFinite }), var previous = corners.last else { continue }
@@ -679,15 +651,13 @@ extension Raster where Pixel: BinaryFloatingPoint {
                 previous = corner
             }
         }
-        let pixels = Fill<Scalar>.coverage(
+        return Fill<Scalar>.coverage(
             of: sides,
             rule: rule,
             left: origin(region.x),
             top: origin(region.y),
-            columns: columns,
-            rows: rows
+            extent
         )
-        return Self(width: region.width, height: region.height, valid: pixels)
     }
 
     @inlinable
@@ -697,7 +667,7 @@ extension Raster where Pixel: BinaryFloatingPoint {
         width: Cardinal,
         height: Cardinal,
         tolerance: Geometry<Scalar, Space>.Length
-    ) throws(Geometry<Scalar, Space>.Path.Error) -> Self {
+    ) throws(Geometry<Scalar, Space>.Path.Error) -> Self? {
         try coverage(
             of: path,
             rule: rule,
@@ -751,8 +721,9 @@ extension Raster {
         var without = -1
         var step = 0
         while step <= reach, within < 0 || without < 0 {
-            for side in (0..<2) {
-                let other = side == 0 ? row &- step : row &+ step
+            let pair: InlineArray<2, Int> = [row &- step, row &+ step]
+            for side in pair.indices {
+                let other = pair[side]
                 guard other >= 0, other < rows else { continue }
                 if inside(other) {
                     if within < 0 { within = step }
@@ -786,7 +757,7 @@ extension Raster {
             }
             other &+= 1
         }
-        let far: Scalar = best == .max ? Scalar(reach) + 1 : Scalar(best).squareRoot()
+        let far: Scalar = best == .max ? Scalar(reach) + Scalar(1) : Scalar(best).squareRoot()
         let half: Scalar = 1 / 2
         return inside ? -(far - half) : far - half
     }
