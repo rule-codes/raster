@@ -138,5 +138,20 @@
                 do { Benchmark.consume(try Raster<Double>.coverage(of: path, rule: .nonzero, width: 4, height: 4, tolerance: 0.1)) } catch {}
             }
         }
+
+        @Test
+        func `reading a triangle at a point and the distance to an outline make no allocation`() throws {
+            let triangle: InlineArray<3, Point<3, Double>> = [Point(x: 0, y: 0, z: 0), Point(x: 4, y: 0, z: 0), Point(x: 0, y: 4, z: 0)]
+            let facet = try #require(Raster<Double>.Facet<Double>(triangle))
+            Self.record("Raster.Facet.sample(x:y:)", expected: 0) {
+                Benchmark.consume(facet.sample(x: 1, y: 1)?.depth)
+            }
+            Self.record("Raster.Facet.shares(_:over:)", expected: 0) {
+                Benchmark.consume(Raster<Double>.Facet<Double>.shares([0.5, 0.25, 0.25], over: [1, 2, 1])?[0])
+            }
+            Self.record("Raster.outline(column:columns:reach:coverage:steps:)", expected: 0) {
+                Benchmark.consume(Raster<Bool>.outline(column: 1, columns: 4, reach: 2, coverage: .covered) { _ in (0, 1) } as Double)
+            }
+        }
     }
 #endif
