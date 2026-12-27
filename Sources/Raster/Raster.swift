@@ -448,7 +448,7 @@ extension Raster {
 
     @inlinable
     internal static func floor<Scalar: BinaryFloatingPoint>(_ value: Scalar) -> Int {
-        whole(value, .down, from: -0x4000_0000_0000_0000, to: 0x4000_0000_0000_0000)
+        whole(value, .down, from: Int.min / 2, to: -(Int.min / 2))
     }
 
     @inlinable
