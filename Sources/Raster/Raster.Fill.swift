@@ -128,7 +128,7 @@ extension Raster.Fill {
                 winding += entries[index].turn
                 index += 1
             }
-            let within = rule.contains(Direction::Direction.Winding.Number(winding))
+            let within = rule.contains(Direction::Direction.Winding.Number(exactly: winding))
             if within != inside {
                 add(above: entry.above, below: entry.below, height: height, sign: within ? 1 : -1)
                 inside = within
