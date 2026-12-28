@@ -1,6 +1,7 @@
 import Angle
 import Foundation
 import Numeric
+import Random
 import Raster
 import Testing
 
@@ -1048,23 +1049,13 @@ extension `Raster Tests` {
     struct `A row is scanned between the triangle's edges and finds what a scan of every pixel finds` {}
 }
 
-extension `Raster Tests`.`A row is scanned between the triangle's edges and finds what a scan of every pixel finds` {
-    fileprivate struct Seeded {
-        var state: UInt64
-
-        mutating func next() -> UInt64 {
-            state &+= 0x9E37_79B9_7F4A_7C15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-            return z ^ (z >> 31)
-        }
-
-        mutating func number(_ low: Double, _ high: Double) -> Double {
-            low + (high - low) * Double(next() >> 11) / 9_007_199_254_740_992
-        }
+extension Random.Splitmix64 {
+    fileprivate mutating func number(_ low: Double, _ high: Double) -> Double {
+        low + (high - low) * Double(next() >> 11) / 9_007_199_254_740_992
     }
+}
 
+extension `Raster Tests`.`A row is scanned between the triangle's edges and finds what a scan of every pixel finds` {
     fileprivate struct Hit<Scalar: BinaryFloatingPoint>: Equatable {
         var triangle: Ordinal
         var weights: [Scalar]
@@ -1124,7 +1115,7 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
 
     @Test
     func `triangles of every shape across the raster`() {
-        var seeded = Seeded(state: 1)
+        var seeded = Random.Splitmix64(seed: 1)
         let list = (0..<120).map { _ in
             (0..<3).map { _ in (x: seeded.number(-4, 27), y: seeded.number(-4, 21)) }
         }
@@ -1133,7 +1124,7 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
 
     @Test
     func `thin triangles, as a line drawn two triangles to a stroke gives`() {
-        var seeded = Seeded(state: 2)
+        var seeded = Random.Splitmix64(seed: 2)
         var list: [[(x: Double, y: Double)]] = []
         for _ in (0..<60) {
             let start = (x: seeded.number(-6, 29), y: seeded.number(-6, 23))
@@ -1157,7 +1148,7 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
 
     @Test
     func `tiny triangles, smaller than a pixel and around a centre`() {
-        var seeded = Seeded(state: 3)
+        var seeded = Random.Splitmix64(seed: 3)
         var list: [[(x: Double, y: Double)]] = []
         for _ in (0..<80) {
             let centre = (x: seeded.number(0, 23).rounded(.down) + 0.5, y: seeded.number(0, 17).rounded(.down) + 0.5)
@@ -1172,7 +1163,7 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
 
     @Test
     func `clipped triangles, with corners far off the raster`() {
-        var seeded = Seeded(state: 4)
+        var seeded = Random.Splitmix64(seed: 4)
         var list: [[(x: Double, y: Double)]] = []
         for far in [1e2, 1e4, 1e7, 1e12, 1e17, 1e30, 1e150, 1e300] {
             for _ in (0..<12) {
@@ -1192,7 +1183,7 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
 
     @Test
     func `triangles without area or nearly so`() {
-        var seeded = Seeded(state: 5)
+        var seeded = Random.Splitmix64(seed: 5)
         var list: [[(x: Double, y: Double)]] = []
         for index in (0..<40) {
             let start = (x: seeded.number(-2, 25), y: seeded.number(-2, 19))
@@ -1218,7 +1209,7 @@ extension `Raster Tests`.`A row is scanned between the triangle's edges and find
 
     @Test
     func `without weights each pixel has the same triangle and the same depth, and the empty pixel where none takes it`() throws {
-        var seeded = Seeded(state: 6)
+        var seeded = Random.Splitmix64(seed: 6)
         let list: [InlineArray<3, Point<3, Double>>] = (0..<60).map { index in
             Self.triangle((0..<3).map { _ in (x: seeded.number(-4, 27), y: seeded.number(-4, 21)) }, depth: seeded.number(0.1, 4) + Double(index % 3))
         }
@@ -1982,7 +1973,7 @@ extension `Raster Tests`.`The fast paths give the same value as a plain reading 
 
     @Test
     func `the nearest of overlapping triangles, wide, narrow, tiny, clipped, flat and not finite`() {
-        var seeded = `Raster Tests`.`A row is scanned between the triangle's edges and finds what a scan of every pixel finds`.Seeded(state: 7)
+        var seeded = Random.Splitmix64(seed: 7)
         var list: [[(x: Double, y: Double, z: Double)]] = []
         for index in (0..<90) {
             let reach = [40.0, 9, 3, 0.8][index % 4]

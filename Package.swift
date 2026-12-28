@@ -33,6 +33,7 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/ordinal", branch: "main"),
         .package(url: "https://github.com/rule-codes/pixel", branch: "main"),
         .package(url: "https://github.com/rule-codes/point", branch: "main"),
+        .package(url: "https://github.com/rule-codes/random", branch: "main"),
     ],
     targets: [
         .target(
@@ -70,6 +71,7 @@ let package = Package(
                 .target(name: "Raster"),
                 .product(name: "Angle", package: "angle"),
                 .product(name: "Numeric", package: "numeric"),
+                .product(name: "Random", package: "random"),
             ]
         ),
         .testTarget(
